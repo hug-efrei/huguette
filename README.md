@@ -370,6 +370,7 @@ huguette/
 │   ├── index.html       UI pixel art FireRed
 │   ├── style.css        Thème Pokémon (avatar canvas, dialogue box, fiches)
 │   ├── app.js           Recherche, coups de cœur, téléchargements, tri tri-état
+│   ├── *.png            Icônes du site (dessin d'Huguette)
 │   └── fonts/           Polices pixel (servies localement)
 ├── scripts/
 │   └── post-download.sh Envoi des livres terminés au Book Dock (machine qBittorrent)
