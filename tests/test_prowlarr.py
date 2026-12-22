@@ -129,9 +129,28 @@ async def test_search_books_caches_download_link_by_guid():
 
     results = await prowlarr.search_books("test")
 
-    assert results[0]["guid"] == "torznab-42"
     assert "magnet" not in results[0]
-    assert prowlarr.get_download_link("torznab-42") == f"{settings.prowlarr_url}/download?id=42"
+    assert prowlarr.get_download_link(results[0]["guid"]) == f"{settings.prowlarr_url}/download?id=42"
+
+
+@respx.mock
+async def test_search_books_never_exposes_the_indexer_key():
+    item = {
+        "guid": "https://indexeur.test/api?t=get&id=ABC&apikey=secret",
+        "title": "Un Livre",
+        "downloadUrl": "http://prowlarr.test/download?apikey=secret",
+        "infoUrl": "https://indexeur.test/abc?apikey=secret",
+        "categories": [],
+    }
+    respx.get(f"{settings.prowlarr_url}/api/v1/search").mock(
+        return_value=Response(200, json=[item, {**item, "infoHash": "ABC123"}])
+    )
+
+    results = await prowlarr.search_books("test")
+
+    assert "secret" not in str(results)
+    assert results[1]["guid"] == "abc123"
+    assert all(prowlarr.get_download_link(r["guid"]) == item["downloadUrl"] for r in results)
 
 
 def test_get_download_link_returns_none_for_unknown_guid():

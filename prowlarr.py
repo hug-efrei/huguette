@@ -1,3 +1,4 @@
+import hashlib
 import logging
 from collections import OrderedDict
 
@@ -13,9 +14,9 @@ NON_BOOK_CATS = set(range(1000, 7000)) | {8000, 8010, 8020}
 
 _client: httpx.AsyncClient | None = None
 
-# guid -> lien de téléchargement (magnet ou URL de proxy Prowlarr), peuplé à
+# identifiant public -> lien de téléchargement (magnet ou URL de proxy Prowlarr), peuplé à
 # chaque recherche. Le client ne manipule jamais ce lien directement : il ne
-# transmet que le guid, ce qui évite de lui laisser choisir la cible que
+# transmet que cet identifiant, ce qui évite de lui laisser choisir la cible que
 # qBittorrent ira récupérer (SSRF).
 _MAX_CACHED_LINKS = 500
 _download_links: "OrderedDict[str, str]" = OrderedDict()
@@ -32,6 +33,14 @@ def _cache_download_link(guid: str, link: str) -> None:
 
 def get_download_link(guid: str) -> str | None:
     return _download_links.get(guid)
+
+
+def _public_id(item: dict) -> str:
+    """Identifiant sans secret : le guid de C411 est une URL qui contient la clé API."""
+    if item.get("infoHash"):
+        return item["infoHash"].lower()
+    guid = item.get("guid", "")
+    return hashlib.sha256(guid.encode()).hexdigest()[:40] if guid else ""
 
 
 def startup() -> None:
@@ -85,7 +94,7 @@ async def search_books(query: str) -> list[dict]:
         link = item.get("magnetUrl") or item.get("downloadUrl") or ""
         if not link:
             continue
-        guid = item.get("guid", "")
+        guid = _public_id(item)
         _cache_download_link(guid, link)
         pub = item.get("publishDate") or ""
         pub_year = int(pub[:4]) if pub and pub[:4].isdigit() else None
