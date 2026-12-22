@@ -7,7 +7,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# pip ne sert plus une fois les dépendances installées : on le retire de l'image,
+# avec les bibliothèques qu'il embarque (setuptools 70.3.0, CVE-2025-47273).
+RUN pip install --no-cache-dir -r requirements.txt \
+    && pip uninstall -y pip \
+    && rm -rf /usr/local/lib/python3.*/ensurepip
 
 COPY *.py ./
 COPY frontend ./frontend
