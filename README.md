@@ -366,7 +366,7 @@ huguette/
 │   ├── index.html       UI pixel art FireRed
 │   ├── style.css        Thème Pokémon (avatar canvas, dialogue box, fiches)
 │   └── app.js           Recherche, téléchargements, tri tri-état
-├── Dockerfile           Image Python 3.12-slim, user non-root, healthcheck
+├── Dockerfile           Image Python 3.14-slim, user non-root, healthcheck
 ├── docker-compose.yml   Service `huguette` (image GHCR + build local)
 ├── deploy/
 │   └── huguette.service Unité systemd pour install native
