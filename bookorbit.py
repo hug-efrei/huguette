@@ -1,15 +1,24 @@
-"""Lecture de la bibliothèque BookOrbit, pour adapter les recommandations."""
+"""Lecture de BookOrbit : livres en rayon et fichiers en attente au Book Dock."""
+import logging
+
 import httpx
 
 from config import settings
+
+logger = logging.getLogger("huguette.bookorbit")
 
 
 def enabled() -> bool:
     return bool(settings.bookorbit_url and settings.bookorbit_user and settings.bookorbit_password)
 
 
-async def get_library() -> list[dict]:
-    """Tous les livres visibles par le compte de service (session ouverte puis refermée)."""
+def book_url(book: dict) -> str:
+    base = settings.bookorbit_public_url.rstrip("/")
+    return f"{base}/book/{book['id']}" if base and book.get("id") else ""
+
+
+async def get_state() -> tuple[list[dict], list[str]]:
+    """Livres visibles par le compte de service, et fichiers que le Book Dock n'a pas encore rangés."""
     books: list[dict] = []
     async with httpx.AsyncClient(base_url=f"{settings.bookorbit_url}/api/v1", timeout=20.0) as client:
         login = await client.post(
@@ -33,13 +42,24 @@ async def get_library() -> list[dict]:
                     page += 1
                     if not data["items"] or page * 200 >= data["total"]:
                         break
+            docked = await _get_docked(client)
         finally:
             await client.post("/auth/logout")
-    return books
+    return books, docked
+
+
+async def _get_docked(client: httpx.AsyncClient) -> list[str]:
+    resp = await client.get("/book-dock/files", params={"limit": 100})
+    if not resp.is_success:
+        # Le suivi perd l'étape « à valider », mais la bibliothèque reste utilisable.
+        logger.warning("Book Dock illisible (HTTP %s)", resp.status_code)
+        return []
+    return [f.get("fileName") or "" for f in resp.json()["items"]]
 
 
 def _slim(book: dict) -> dict:
     return {
+        "id": book.get("id"),
         "title": book.get("title") or "",
         "authors": book.get("authors") or [],
         "genres": book.get("genres") or [],

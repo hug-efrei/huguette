@@ -117,11 +117,13 @@ async def get_torrents() -> list[dict]:
     resp.raise_for_status()
     return [
         {
+            "hash":     t.get("hash", "").lower(),
             "name":     t.get("name", ""),
             "progress": t.get("progress", 0),
             "dlspeed":  t.get("dlspeed", 0),
             "state":    t.get("state", ""),
             "added_on": t.get("added_on", 0),
+            "completed_on": t.get("completion_on", 0),
             "size":     t.get("size", 0),
             "ratio":    round(t.get("ratio", 0), 2),
         }

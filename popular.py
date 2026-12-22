@@ -16,7 +16,7 @@ import bookorbit
 import c411
 import metadata
 from config import settings
-from metadata import clean_release, squash, volume, words
+from metadata import clean_release, squash, volume, without_series, words
 
 logger = logging.getLogger("huguette.popular")
 
@@ -34,7 +34,9 @@ _releases: dict[str, dict] = {}   # info_hash -> release C411
 _books: dict[str, dict] = {}      # info_hash -> métadonnées
 _updated = 0.0
 _library: list[dict] = []
+_docked: list[str] = []           # fichiers en attente au Book Dock
 _library_at = 0.0
+_library_lock: asyncio.Lock | None = None
 _task: asyncio.Task | None = None
 
 
@@ -44,6 +46,10 @@ def enabled() -> bool:
 
 def _data_dir() -> Path:
     return Path(settings.data_dir)
+
+
+def cover_url(book: dict) -> str | None:
+    return f"/api/covers/{book['itunes_id']}.jpg" if book.get("itunes_id") else None
 
 
 def cover_path(itunes_id: int) -> Path:
@@ -66,11 +72,19 @@ def demand(release: dict) -> float:
 _FOREIGN = re.compile(r"[\s._-](?:EN|ENG|ENGLISH|VO|ES|SPANISH|DE|GERMAN|IT|ITALIAN)[\s._-]*\[", re.I)
 
 # Une intégrale ou un pack enverrait des dizaines de livres d'un coup à la bibliothèque.
-_BUNDLE = re.compile(r"INT[EÉ]GRALE|COLLECTION|\bPACK\b|T\d+[\s._]*(?:[aà-]|T)[\s._]*T?\d+", re.I)
+_BUNDLE = re.compile(r"INT[EÉ]GRALE|COLLECTION|\bPACK\b|T\d+[\s._]*(?:[aà-]|T)[\s._]*T?\d+|TOMES?[\s._]*\d+[\s._]*[aà][\s._]*\d+", re.I)
+
+
+def is_foreign(name: str) -> bool:
+    return bool(_FOREIGN.search(name))
+
+
+def is_bundle(name: str) -> bool:
+    return bool(_BUNDLE.search(name))
 
 
 def _wanted(raw: dict) -> bool:
-    return not _FOREIGN.search(raw["name"]) and not _BUNDLE.search(raw["name"])
+    return not is_foreign(raw["name"]) and not is_bundle(raw["name"])
 
 
 def _slim_release(raw: dict) -> dict:
@@ -146,9 +160,10 @@ class Profile:
 
     def __init__(self, library: list[dict]):
         self.size = len(library)
-        self.isbns = {b["isbn"] for b in library if b["isbn"]}
-        self.titles: dict[str, set[str]] = {}
-        self.releases: set[str] = set()
+        self.library = library
+        self.isbns = {b["isbn"]: b for b in library if b["isbn"]}
+        self.titles: dict[str, dict[str, dict]] = {}
+        self.releases: dict[str, dict] = {}
         self.author_names: dict[str, str] = {}
         self.authors: Counter[str] = Counter()
         shelf_counts: Counter[str] = Counter()
@@ -158,22 +173,48 @@ class Profile:
             self.authors.update(keys)
             for name in names:
                 self.author_names.setdefault(author_key(name), name)
-                self.releases |= {squash(book["title"]) + squash(name), squash(name) + squash(book["title"])}
+                self.releases[squash(book["title"]) + squash(name)] = book
+                self.releases[squash(name) + squash(book["title"])] = book
             for key in title_keys(book["title"]):
-                self.titles.setdefault(key, set()).update(keys)
+                self.titles.setdefault(key, {}).update(dict.fromkeys(keys, book))
             found = shelves(book["genres"])
             for shelf in found:
                 shelf_counts[shelf] += 1 / len(found)
         top = max(shelf_counts.values(), default=1)
         self.affinity = {shelf: count / top for shelf, count in shelf_counts.items()}
 
-    def owns(self, release: dict, book: dict) -> bool:
-        if book.get("isbn") and book["isbn"] in self.isbns:
-            return True
-        if squash(clean_release(release["name"])) in self.releases:
-            return True
-        authors = {author_key(n) for n in split_authors([book["author"]])}
-        return any(authors & self.titles.get(key, set()) for key in title_keys(book["title"]))
+    def find(self, release_name: str, book: dict | None = None) -> dict | None:
+        """Le livre de la bibliothèque qui correspond à une release, avec ou sans fiche."""
+        if book:
+            if book.get("isbn") in self.isbns:
+                return self.isbns[book["isbn"]]
+            for key in title_keys(book["title"]):
+                same_title = self.titles.get(key, {})
+                for author in split_authors([book["author"]]):
+                    if author_key(author) in same_title:
+                        return same_title[author_key(author)]
+        clean = clean_release(release_name)
+        return self.releases.get(squash(clean)) or self._find_by_words(clean)
+
+    def _find_by_words(self, release: str) -> dict | None:
+        """Titre et auteur présents dans le nom de la release, dans n'importe quel ordre."""
+        present = words(release)
+        best, best_size = None, 0
+        for book in self.library:
+            authors = [words(n) for n in split_authors(book["authors"])]
+            if not any(a and set(a) <= set(present) for a in authors):
+                continue
+            by_author = {w for a in authors for w in a}
+            title = {w for w in words(metadata.without_subtitle(book["title"])) if len(w) > 2} - by_author
+            # Avec puis sans la série : « Dungeon Crawler Carl, tome 5 - La Mascarade du boucher ».
+            subjects = [{w for w in words(text) if len(w) > 2} - by_author for text in (release, without_series(release))]
+            # La moitié du nom au moins doit venir du titre : « Le Jeu » n'est pas « La Fin du jeu ».
+            if len(title) <= best_size or not any(title <= s and len(title) * 2 > len(s) for s in subjects):
+                continue
+            if volume(release) != volume(book["title"]) and None not in (volume(release), volume(book["title"])):
+                continue
+            best, best_size = book, len(title)
+        return best
 
     def known_author(self, book: dict) -> tuple[int, str]:
         """Nombre de livres possédés de cet auteur, et son nom."""
@@ -220,6 +261,7 @@ def rank(releases: dict[str, dict], books: dict[str, dict], profile: Profile, re
             items[same]["owned"] = items[same]["owned"] or info_hash in requested
             continue
         found = shelves(book["genres"])
+        on_shelf = profile.find(release["name"], book)
         items[same] = {
             "id": info_hash,
             "title": book["title"],
@@ -230,12 +272,13 @@ def rank(releases: dict[str, dict], books: dict[str, dict], profile: Profile, re
             "rating": book.get("rating"),
             "rating_count": book.get("rating_count", 0),
             "year": book.get("year"),
-            "cover": f"/api/popular/covers/{book['itunes_id']}.jpg" if book.get("itunes_id") else None,
+            "cover": cover_url(book),
             "size": release["size"],
             "release": release["name"],
             "readers": release["completions"],
             "demand": release["demand"],
-            "owned": info_hash in requested or profile.owns(release, book),
+            "owned": info_hash in requested or on_shelf is not None,
+            "book_url": bookorbit.book_url(on_shelf) if on_shelf else "",
             "reason": "",
             "_shelves": found,
         }
@@ -279,6 +322,20 @@ def has_release(info_hash: str) -> bool:
     return info_hash in _releases
 
 
+def get_book(info_hash: str) -> dict | None:
+    return _books.get(info_hash)
+
+
+def get_profile() -> Profile:
+    return Profile(_library)
+
+
+def is_docked(release_name: str) -> bool:
+    """Le fichier attend-il encore dans le Book Dock ?"""
+    wanted = squash(clean_release(release_name))
+    return any(squash(clean_release(name)) == wanted for name in _docked)
+
+
 # ── Tâche de fond ─────────────────────────────────────────
 
 def _load() -> None:
@@ -304,10 +361,22 @@ def _save() -> None:
 
 
 async def _refresh_library() -> None:
-    global _library, _library_at
-    if bookorbit.enabled():
-        _library = await bookorbit.get_library()
+    global _library, _docked, _library_at
+    # Noté avant l'appel : une panne de BookOrbit ne doit pas relancer un essai à chaque requête.
     _library_at = time.time()
+    if bookorbit.enabled():
+        _library, _docked = await bookorbit.get_state()
+
+
+async def refresh_library_if_older(max_age: float) -> None:
+    """Relecture à la demande, quand un livre vient d'arriver."""
+    assert _library_lock is not None, "Bibliothèque non initialisée (lifespan manquant)"
+    async with _library_lock:
+        if time.time() - _library_at > max_age:
+            try:
+                await _refresh_library()
+            except Exception as exc:
+                logger.warning("bibliothèque BookOrbit illisible : %s", type(exc).__name__)
 
 
 async def _refresh_catalog() -> None:
@@ -384,8 +453,8 @@ async def _run() -> None:
     while True:
         for label, due, step in (
             ("bibliothèque", time.time() - _library_at > LIBRARY_MAX_AGE, _refresh_library),
-            ("classement", time.time() - _updated > CATALOG_MAX_AGE, _refresh_catalog),
-            ("métadonnées", True, _describe_missing),
+            ("classement", enabled() and time.time() - _updated > CATALOG_MAX_AGE, _refresh_catalog),
+            ("métadonnées", enabled(), _describe_missing),
         ):
             if not due:
                 continue
@@ -397,8 +466,9 @@ async def _run() -> None:
 
 
 def startup() -> None:
-    global _task
-    if not enabled():
+    global _task, _library_lock
+    _library_lock = asyncio.Lock()
+    if not enabled() and not bookorbit.enabled():
         return
     (_data_dir() / "covers").mkdir(parents=True, exist_ok=True)
     _load()

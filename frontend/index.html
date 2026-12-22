@@ -73,7 +73,7 @@
             <button class="sort-btn" data-sort="year">📅 DATE</button>
           </div>
         </div>
-        <div class="results-list" id="results-grid"></div>
+        <div class="cover-grid" id="results-grid"></div>
       </div>
 
       <div id="empty-state" class="empty-state" hidden>
@@ -99,12 +99,12 @@
     <section class="tab-panel" id="panel-downloads" hidden>
       <div class="dl-controls">
         <span class="sort-label">TRIER :</span>
-        <button class="sort-btn active" id="dl-sort-date">📅 DATE</button>
+        <button class="sort-btn" id="dl-sort-date" data-dir="desc">📅 DATE</button>
         <button class="sort-btn" id="dl-sort-name">🔤 NOM</button>
         <button class="sort-btn" id="dl-sort-progress">📊 AVANCEMENT</button>
       </div>
       <div class="dl-list" id="dl-list">
-        <p class="dl-empty">Aucune acquisition en cours.</p>
+        <p class="dl-empty">Aucune demande pour le moment.</p>
       </div>
     </section>
 
@@ -124,12 +124,18 @@
         </div>
       </div>
       <p class="sheet-reason" id="sheet-reason"></p>
+      <fieldset class="sheet-editions" id="sheet-editions" hidden>
+        <legend>Choisir une édition</legend>
+      </fieldset>
       <p class="sheet-synopsis" id="sheet-synopsis"></p>
       <p class="sheet-release" id="sheet-release"></p>
     </div>
     <div class="sheet-footer">
       <p class="sheet-error" id="sheet-error" role="alert" hidden></p>
-      <button class="btn-emprunter" id="sheet-borrow">EMPRUNTER</button>
+      <div class="sheet-actions">
+        <a class="btn-lire" id="sheet-read" target="_blank" rel="noopener" hidden>LIRE</a>
+        <button class="btn-emprunter" id="sheet-borrow">EMPRUNTER</button>
+      </div>
     </div>
   </dialog>
 

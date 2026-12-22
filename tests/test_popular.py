@@ -39,6 +39,8 @@ def test_demand_ignores_books_hoarded_for_seed_points():
     ("Offcampus.T2.The.Mistake.Elle.Kennedy.2016.FR.[EPUB]-NOTAG", True),
     ("Dungeon.Crawler.Carl.[T01.a.T04].FR.[EPUB]-NOTAG", False),
     ("Red.Rising.Pierce.Brown.[T01.T03].FR.[EPUB]-NOTAG", False),
+    ("Un palais d'épines et de roses - Tome 1 à 5 -[FR]-[EPUB]-NOTAG", False),
+    ("Campus drivers Tome 1 - Supermad", True),
     ("Harry.Potter.INTEGRALE.J.K.Rowling.FR.[EPUB]-NOTAG", False),
     ("Verity.Colleen.Hoover.2018.EN.[EPUB]-NOTAG", False),
 ])
@@ -137,11 +139,11 @@ def test_owned_books_are_recognised_despite_different_spelling():
         owned("Le Chuchoteur", "Donato Carrisi"),
         owned("La Femme de ménage", "Freida McFadden"),
     ])
-    assert profile.owns(release("x"), book("Le Crime du paradis - Nouveau roman 2026", "Guillaume Musso"))
-    assert profile.owns(release("Le.chuchoteur.Donato.Carrisi.2010.FR.[EPUB]-N"), book("Autre", ""))
-    assert not profile.owns(release("x"), book("La femme de ménage se marie", "Freida McFadden"))
-    assert not profile.owns(release("x"), book("La Femme de ménage - Tome 2 : Les secrets", "Freida McFadden"))
-    assert not profile.owns(release("x"), book("Le Chuchoteur", "Quelqu'un d'autre"))
+    assert profile.find("x", book("Le Crime du paradis - Nouveau roman 2026", "Guillaume Musso"))
+    assert profile.find("Le.chuchoteur.Donato.Carrisi.2010.FR.[EPUB]-N", book("Autre", ""))
+    assert not profile.find("x", book("La femme de ménage se marie", "Freida McFadden"))
+    assert not profile.find("x", book("La Femme de ménage - Tome 2 : Les secrets", "Freida McFadden"))
+    assert not profile.find("x", book("Le Chuchoteur", "Quelqu'un d'autre"))
 
 
 def test_coauthors_are_counted_separately():

@@ -41,11 +41,13 @@ async def test_get_torrents_logs_in_once_when_no_session():
             200,
             json=[
                 {
+                    "hash": "ABC",
                     "name": "Un Livre",
                     "progress": 0.5,
                     "dlspeed": 1024,
                     "state": "downloading",
                     "added_on": 1700000000,
+                    "completion_on": 1700000100,
                     "size": 2048,
                     "ratio": 0.123456,
                 }
@@ -57,11 +59,13 @@ async def test_get_torrents_logs_in_once_when_no_session():
 
     assert torrents == [
         {
+            "hash": "abc",
             "name": "Un Livre",
             "progress": 0.5,
             "dlspeed": 1024,
             "state": "downloading",
             "added_on": 1700000000,
+            "completed_on": 1700000100,
             "size": 2048,
             "ratio": 0.12,
         }
