@@ -13,7 +13,7 @@ import search
 import tracking
 from config import settings
 
-VERITY = {"id": 7, "title": "Verity", "authors": ["Colleen Hoover"], "genres": [], "isbn": ""}
+VERITY = {"title": "Verity", "authors": ["Colleen Hoover"], "genres": [], "isbn": ""}
 
 
 def found(info_hash, title, seeders=5):
@@ -31,7 +31,7 @@ def apple(track_id, title, author):
 def client(monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "c411_api_key", "cle")
     monkeypatch.setattr(settings, "data_dir", str(tmp_path))
-    monkeypatch.setattr(settings, "bookorbit_public_url", "https://livres.test")
+    monkeypatch.setattr(settings, "library_url", "https://livres.test")
     monkeypatch.setattr(metadata, "ITUNES_DELAY", 0)
     monkeypatch.setattr(popular, "_library", [VERITY])
     monkeypatch.setattr(popular, "_docked", [])
@@ -71,7 +71,7 @@ def test_editions_of_a_book_are_grouped_and_marked(client):
     response = client.get("/api/search?q=test")
     verity, prof = response.json()["results"]
     assert [(e["id"], e["requested"]) for e in verity["editions"]] == [("bb", True), ("aa", False)]
-    assert (verity["owned"], verity["book_url"]) == (True, "https://livres.test/book/7")
+    assert (verity["owned"], verity["book_url"]) == (True, "https://livres.test/?q=Verity")
     assert (prof["title"], prof["owned"], prof["cover"]) == ("La prof", False, "/api/covers/2.jpg")
     assert "secret" not in response.text
 

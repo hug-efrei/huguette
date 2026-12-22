@@ -285,14 +285,14 @@ const STAGES = {
   requested:   { step: 0, text: () => "En attente d'un exemplaire à copier" },
   downloading: { step: 0, text: (t) => `Copie en cours : ${Math.floor(t.progress * 100)} %${t.dlspeed ? ` (${formatBytes(t.dlspeed)}/s)` : ''}` },
   arriving:    { step: 1, text: () => 'Huguette le range en rayon…' },
-  review:      { step: 1, text: () => 'Reçu, à valider dans BookOrbit' },
+  review:      { step: 1, text: () => 'Reçu, en attente de rangement' },
   downloaded:  { step: 1, text: () => 'Téléchargé, pas retrouvé en rayon' },
   available:   { step: 2, text: () => 'Disponible en rayon' },
   error:       { step: 0, text: () => 'Le téléchargement a échoué', error: true },
 };
 
 function readLink(url) {
-  const link = el('a', 'btn-lire', 'LIRE');
+  const link = el('a', 'btn-lire', 'VOIR');
   link.href = url;
   link.target = '_blank';
   link.rel = 'noopener';

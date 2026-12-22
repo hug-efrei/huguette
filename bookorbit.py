@@ -1,5 +1,6 @@
 """Lecture de BookOrbit : livres en rayon et fichiers en attente au Book Dock."""
 import logging
+from urllib.parse import quote_plus
 
 import httpx
 
@@ -13,8 +14,13 @@ def enabled() -> bool:
 
 
 def book_url(book: dict) -> str:
-    base = settings.bookorbit_public_url.rstrip("/")
-    return f"{base}/book/{book['id']}" if base and book.get("id") else ""
+    """Page où le lecteur récupère le livre : Joseph, branché sur la même bibliothèque.
+
+    Le lien passe par sa recherche : Joseph ne sait ouvrir /book/<id> que pour un
+    livre affiché récemment dans une liste.
+    """
+    base = settings.library_url.rstrip("/")
+    return f"{base}/?q={quote_plus(book['title'])}" if base else ""
 
 
 async def get_state() -> tuple[list[dict], list[str]]:
@@ -59,7 +65,6 @@ async def _get_docked(client: httpx.AsyncClient) -> list[str]:
 
 def _slim(book: dict) -> dict:
     return {
-        "id": book.get("id"),
         "title": book.get("title") or "",
         "authors": book.get("authors") or [],
         "genres": book.get("genres") or [],
