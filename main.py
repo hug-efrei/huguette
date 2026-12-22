@@ -2,19 +2,22 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.util import get_remote_address
 
+import c411
+import metadata
+import popular
 import prowlarr
 import qbittorrent
 from config import settings
 from prowlarr import ping as ping_prowlarr
 from prowlarr import search_books
-from qbittorrent import add_torrent, get_torrents
+from qbittorrent import add_torrent, add_torrent_file, get_all_hashes, get_torrents
 from qbittorrent import ping as ping_qbit
 
 logging.basicConfig(
@@ -23,6 +26,18 @@ logging.basicConfig(
 )
 logger = logging.getLogger("huguette")
 
+
+class _HideApiKey(logging.Filter):
+    """C411 exige sa clé dans l'URL de téléchargement : elle ne doit pas finir dans les logs."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if settings.c411_api_key:
+            record.msg, record.args = record.getMessage().replace(settings.c411_api_key, "***"), ()
+        return True
+
+
+logging.getLogger("httpx").addFilter(_HideApiKey())
+
 limiter = Limiter(key_func=get_remote_address)
 
 
@@ -30,7 +45,13 @@ limiter = Limiter(key_func=get_remote_address)
 async def lifespan(app: FastAPI):
     prowlarr.startup()
     qbittorrent.startup()
+    c411.startup()
+    metadata.startup()
+    popular.startup()
     yield
+    await popular.shutdown()
+    await metadata.shutdown()
+    await c411.shutdown()
     await prowlarr.shutdown()
     await qbittorrent.shutdown()
 
@@ -74,6 +95,44 @@ async def api_download(req: DownloadRequest):
         raise HTTPException(status_code=502, detail="qBittorrent indisponible")
 
 
+@app.get("/api/popular")
+async def api_popular():
+    if not popular.enabled():
+        raise HTTPException(status_code=404, detail="Classement non configuré")
+    try:
+        requested = await get_all_hashes()
+    except Exception:
+        # Sans qBittorrent, on perd seulement le repère « déjà demandé ».
+        logger.warning("qBittorrent injoignable, livres déjà demandés non signalés")
+        requested = set()
+    return await popular.get_lists(requested)
+
+
+@app.get("/api/popular/covers/{itunes_id}.jpg")
+async def api_popular_cover(itunes_id: int):
+    path = popular.cover_path(itunes_id)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Couverture introuvable")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=2592000"})
+
+
+@app.post("/api/popular/{info_hash}/download")
+async def api_popular_download(info_hash: str):
+    # Seuls les livres du classement sont acceptés : le client ne choisit pas une cible libre.
+    if not popular.has_release(info_hash):
+        raise HTTPException(status_code=404, detail="Livre absent du classement, rechargez la page")
+    try:
+        if info_hash in await get_all_hashes():
+            raise HTTPException(status_code=409, detail="Ce livre a déjà été demandé")
+        return {"success": await add_torrent_file(await c411.get_torrent_file(info_hash))}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        # Pas de trace complète : l'URL C411 contient la clé API.
+        logger.error("Erreur ajout d'un livre populaire : %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="C411 ou qBittorrent indisponible")
+
+
 @app.get("/api/status")
 async def api_status():
     try:
@@ -103,7 +162,7 @@ async def api_health_deps():
 
 @app.get("/api/config")
 async def api_config():
-    return {"library_url": settings.library_url}
+    return {"library_url": settings.library_url, "popular": popular.enabled()}
 
 
 app.mount("/", StaticFiles(directory="frontend", html=True), name="static")

@@ -68,6 +68,9 @@ const DIALOGUES = {
   dl_ok:  (t) => `Très bien ! J'envoie l'ouvrage à la bibliothèque. Il sera disponible sous peu.`,
   dl_err: "Hélas, une erreur est survenue lors de l'acquisition. Réessayez dans un moment.",
   status: "Voici l'état de vos acquisitions en cours.",
+  popular_wait: "Je consulte le registre des emprunts…",
+  popular_you: "J'ai regardé vos étagères : voici ce qui devrait vous plaire.",
+  popular_top: "Voici les ouvrages que l'on me réclame le plus en ce moment.",
 };
 
 // Effet machine à écrire (style Pokémon)
@@ -333,6 +336,188 @@ function renderDownloads(torrents) {
   });
 }
 
+// ── Coups de cœur ─────────────────────────────────────────
+
+let _popular     = null;      // dernière réponse de /api/popular
+let _popularList = 'for_you'; // 'for_you' | 'top'
+let _shelf       = '';        // rayon filtré, '' = tous
+let _sheetBook   = null;
+
+async function apiPopular() {
+  const r = await fetch('/api/popular');
+  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || r.statusText); }
+  return r.json();
+}
+
+async function apiBorrow(id) {
+  const r = await fetch(`/api/popular/${id}/download`, { method: 'POST' });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || r.statusText);
+  if (!data.success) throw new Error('qBittorrent a refusé la requête');
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function formatRating(book) {
+  return book.rating ? `★ ${book.rating.toLocaleString('fr-FR', { maximumFractionDigits: 1 })}` : '';
+}
+
+// Couverture, ou reliure dessinée quand aucune image n'existe
+function buildCover(book) {
+  const blank = () => {
+    const cover = el('span', 'cover cover-blank');
+    cover.append(el('span', 'cover-blank-title', book.title), el('span', 'cover-blank-author', book.author));
+    return cover;
+  };
+  if (!book.cover) return blank();
+  const img = el('img', 'cover');
+  img.src = book.cover;
+  img.alt = '';
+  img.loading = 'lazy';
+  img.width = 480;
+  img.height = 720;
+  img.addEventListener('error', () => img.replaceWith(blank()), { once: true });
+  return img;
+}
+
+function renderPopular() {
+  const books = _popular[_popularList];
+  document.querySelectorAll('[data-list]').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.list === _popularList));
+    if (b.dataset.list === 'for_you') b.hidden = !_popular.library_size;
+  });
+
+  const counts = new Map();
+  books.forEach((b) => b.shelves.forEach((s) => counts.set(s, (counts.get(s) || 0) + 1)));
+  if (!counts.has(_shelf)) _shelf = '';
+  const chips = document.getElementById('shelf-chips');
+  chips.replaceChildren(...['', ...[...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a))].map((shelf) => {
+    const chip = el('button', 'sort-btn', shelf || 'Tous');
+    chip.setAttribute('aria-pressed', String(shelf === _shelf));
+    chip.addEventListener('click', () => { _shelf = shelf; renderPopular(); });
+    return chip;
+  }));
+
+  const note = document.getElementById('popular-note');
+  note.hidden = !_popular.building;
+  note.textContent = `Huguette garnit encore les rayons (${_popular.done} livres sur ${_popular.total || '?'}). Revenez dans quelques minutes pour la sélection complète.`;
+
+  const shown = books.filter((b) => !_shelf || b.shelves.includes(_shelf));
+  document.getElementById('cover-grid').replaceChildren(...shown.map((book) => {
+    const card = el('button', 'cover-card');
+    const frame = el('span', 'cover-frame');
+    frame.append(buildCover(book));
+    if (_popularList === 'top') frame.append(el('span', 'cover-rank', String(books.indexOf(book) + 1)));
+    if (book.owned) frame.append(el('span', 'cover-owned', '✓ EN RAYON'));
+    card.append(frame, el('span', 'cover-title', book.title), el('span', 'cover-author', book.author));
+    const meta = [formatRating(book), book.shelf].filter(Boolean).join(' · ');
+    if (meta) card.append(el('span', 'cover-meta', meta));
+    card.addEventListener('click', () => openSheet(book));
+    return card;
+  }));
+}
+
+async function onShowPopular() {
+  setDialogue(DIALOGUES.popular_wait);
+  const grid = document.getElementById('cover-grid');
+  if (!_popular) grid.replaceChildren(...Array.from({ length: 6 }, () => el('div', 'cover-skeleton')));
+  try {
+    _popular = await apiPopular();
+    if (!_popular.for_you.length) _popularList = 'top';
+    renderPopular();
+    setDialogue(_popularList === 'top' ? DIALOGUES.popular_top : DIALOGUES.popular_you);
+  } catch (err) {
+    if (!_popular) grid.replaceChildren();
+    setDialogue(`Erreur : ${err.message}`);
+    showToast(err.message, 'error');
+  }
+}
+
+function openSheet(book) {
+  _sheetBook = book;
+  const set = (id, text) => {
+    const node = document.getElementById(id);
+    node.textContent = text;
+    node.hidden = !text;
+  };
+  document.getElementById('sheet-cover').replaceChildren(buildCover(book));
+  set('sheet-title', book.title);
+  set('sheet-author', book.author);
+  set('sheet-rating', book.rating ? `${formatRating(book)} (${book.rating_count} avis)` : '');
+  set('sheet-reason', book.reason);
+  set('sheet-synopsis', book.synopsis || 'Pas de résumé pour cet ouvrage.');
+  set('sheet-release', `Édition proposée : ${book.release}`);
+  set('sheet-error', '');
+
+  const tags = [book.shelf, book.year, detectFormat(book.release), formatBytes(book.size), `${book.readers.toLocaleString('fr-FR')} emprunts`];
+  document.getElementById('sheet-tags').replaceChildren(
+    ...tags.filter(Boolean).map((t) => el('span', 'sheet-tag', String(t))),
+  );
+  refreshBorrowButton();
+
+  const sheet = document.getElementById('book-sheet');
+  sheet.showModal();
+  sheet.querySelector('.sheet-scroll').scrollTop = 0;
+  // Le bouton « retour » du téléphone ferme la fiche au lieu de quitter la page.
+  history.pushState({ sheet: true }, '');
+}
+
+function refreshBorrowButton() {
+  const btn = document.getElementById('sheet-borrow');
+  btn.disabled = _sheetBook.owned;
+  btn.textContent = _sheetBook.owned ? '✓ DEJA EN RAYON' : 'EMPRUNTER';
+}
+
+async function onBorrow() {
+  const book = _sheetBook;
+  const btn = document.getElementById('sheet-borrow');
+  const error = document.getElementById('sheet-error');
+  btn.disabled = true;
+  btn.textContent = '…';
+  error.hidden = true;
+  try {
+    await apiBorrow(book.id);
+    book.owned = true;
+    renderPopular();
+    setDialogue(DIALOGUES.dl_ok(book.title));
+    showToast('Ouvrage envoyé à la bibliothèque !', 'success');
+    if (_sheetBook === book) document.getElementById('book-sheet').close();
+  } catch (err) {
+    if (_sheetBook !== book) { showToast(`Erreur : ${err.message}`, 'error'); return; }
+    // La fiche passe au-dessus du toast : l'erreur s'affiche dedans.
+    error.textContent = err.message;
+    error.hidden = false;
+    refreshBorrowButton();
+  }
+}
+
+function initPopular() {
+  document.getElementById('tab-popular').addEventListener('click', () => {
+    switchTab('popular');
+    onShowPopular();
+  });
+  document.querySelectorAll('[data-list]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (!_popular) return;
+      _popularList = btn.dataset.list;
+      renderPopular();
+      setDialogue(_popularList === 'top' ? DIALOGUES.popular_top : DIALOGUES.popular_you);
+    });
+  });
+
+  const sheet = document.getElementById('book-sheet');
+  document.getElementById('sheet-close').addEventListener('click', () => sheet.close());
+  document.getElementById('sheet-borrow').addEventListener('click', onBorrow);
+  sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.close(); });
+  sheet.addEventListener('close', () => { if (history.state && history.state.sheet) history.back(); });
+  window.addEventListener('popstate', () => { if (sheet.open) sheet.close(); });
+}
+
 // ── Handlers ─────────────────────────────────────────────
 
 async function onSearch() {
@@ -462,7 +647,10 @@ document.addEventListener('DOMContentLoaded', () => {
   drawAvatar();
   checkHealth();
 
-  apiConfig().then(({ library_url }) => {
+  initPopular();
+
+  apiConfig().then(({ library_url, popular }) => {
+    document.getElementById('tab-popular').hidden = !popular;
     if (library_url) {
       const btn = document.getElementById('btn-library');
       btn.href   = library_url;
