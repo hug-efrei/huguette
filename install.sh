@@ -50,7 +50,12 @@ prompt_if_empty PROWLARR_API_KEY "Clé API Prowlarr" secret
 prompt_if_empty QBIT_URL "URL de qBittorrent (ex: http://192.168.1.20:8080)"
 prompt_if_empty QBIT_USERNAME "Utilisateur qBittorrent"
 prompt_if_empty QBIT_PASSWORD "Mot de passe qBittorrent" secret
-LIBRARY_URL="${LIBRARY_URL:-}"
+# Réglages optionnels : repris de l'installation existante s'ils ne sont pas fournis.
+for var_name in LIBRARY_URL C411_API_KEY BOOKORBIT_URL BOOKORBIT_USER BOOKORBIT_PASSWORD; do
+  if [[ -z "${!var_name:-}" && -f "$ENV_FILE" ]]; then
+    printf -v "$var_name" '%s' "$(sed -n "s/^${var_name}=//p" "$ENV_FILE" | tail -n 1)"
+  fi
+done
 
 echo "--- Dépendances système ---"
 apt-get update -qq
@@ -98,7 +103,11 @@ PROWLARR_API_KEY=$PROWLARR_API_KEY
 QBIT_URL=$QBIT_URL
 QBIT_USERNAME=$QBIT_USERNAME
 QBIT_PASSWORD=$QBIT_PASSWORD
-LIBRARY_URL=$LIBRARY_URL
+LIBRARY_URL=${LIBRARY_URL:-}
+C411_API_KEY=${C411_API_KEY:-}
+BOOKORBIT_URL=${BOOKORBIT_URL:-}
+BOOKORBIT_USER=${BOOKORBIT_USER:-}
+BOOKORBIT_PASSWORD=${BOOKORBIT_PASSWORD:-}
 EOF
 
 echo "--- Service systemd ---"

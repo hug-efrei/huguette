@@ -9,10 +9,10 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY config.py main.py prowlarr.py qbittorrent.py ./
+COPY *.py ./
 COPY frontend ./frontend
 
-RUN useradd --system --uid 1000 huguette && chown -R huguette:huguette /app
+RUN mkdir data && useradd --system --uid 1000 huguette && chown -R huguette:huguette /app
 USER huguette
 
 EXPOSE 8000

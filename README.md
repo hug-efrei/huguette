@@ -51,6 +51,18 @@ Variables disponibles :
 | `QBIT_USERNAME` | Login qBittorrent | `admin` |
 | `QBIT_PASSWORD` | Mot de passe qBittorrent | `adminadmin` |
 | `LIBRARY_URL` | URL vers l'interface de lecture, ex: Joseph (optionnel) | _(vide — bouton masqué)_ |
+| `C411_API_KEY` | Clé API C411, active l'onglet « Coups de cœur » (optionnel) | _(vide — onglet masqué)_ |
+| `BOOKORBIT_URL` / `_USER` / `_PASSWORD` | Compte de service BookOrbit avec accès lecture à la bibliothèque, pour personnaliser les suggestions (optionnel) | _(vide — classement général seul)_ |
+| `DATA_DIR` | Cache du classement et des couvertures | `data` |
+
+### Onglet « Coups de cœur »
+
+Une tâche de fond relève chaque jour les livres français les plus téléchargés sur C411, ainsi que ceux des auteurs déjà en bibliothèque. Chaque livre est complété via Apple Books (couverture, résumé, note, genre) ; le premier remplissage prend 30 à 45 minutes, limité par le quota d'Apple.
+
+- **Pour vous** : popularité, auteurs déjà en rayon et genres dominants de la bibliothèque BookOrbit. Les livres déjà possédés ou demandés sont retirés.
+- **Les plus demandés** : classement général, avec un repère sur les livres déjà en rayon.
+
+Les petits fichiers accumulés pour les points de seed faussent le classement brut de C411 : `popular.demand()` les corrige. Intégrales et packs sont écartés.
 
 ---
 
@@ -344,6 +356,10 @@ curl http://localhost:8000/api/health
 huguette/
 ├── main.py              FastAPI app + endpoints (/api/search, /api/download, /api/status)
 ├── prowlarr.py          Client Prowlarr (recherche ebooks)
+├── popular.py           Coups de cœur : classement, suggestions, tâche de fond
+├── c411.py              Client C411 (catalogue, fichiers .torrent)
+├── metadata.py          Correspondance avec Apple Books (couvertures, résumés)
+├── bookorbit.py         Lecture de la bibliothèque BookOrbit
 ├── qbittorrent.py       Client qBittorrent (ajout torrent + statut)
 ├── config.py            Settings via pydantic-settings (lit .env)
 ├── frontend/
@@ -364,3 +380,5 @@ Endpoints :
 - `GET  /api/search?q=…` — recherche d'ebooks via Prowlarr
 - `POST /api/download` — envoie un magnet à qBittorrent
 - `GET  /api/status` — état des torrents en cours
+- `GET  /api/popular` — suggestions et classement des livres
+- `POST /api/popular/{hash}/download` — emprunte un livre du classement

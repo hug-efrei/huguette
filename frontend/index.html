@@ -27,6 +27,7 @@
 
     <nav class="header-nav">
       <button class="nav-btn active" id="tab-search">RECHERCHE</button>
+      <button class="nav-btn" id="tab-popular" hidden>COUPS DE COEUR</button>
       <button class="nav-btn" id="tab-downloads">TELECHARGEMENTS</button>
       <a class="nav-btn nav-btn-library" id="btn-library" target="_blank" rel="noopener" hidden>LIBRAIRIE</a>
     </nav>
@@ -78,6 +79,20 @@
       </div>
     </section>
 
+    <!-- ── Onglet Coups de cœur ───────────────────────────── -->
+    <section class="tab-panel" id="panel-popular" hidden>
+      <h2 class="popular-title">Ce que nos clients préfèrent</h2>
+
+      <div class="popular-lists" role="group" aria-label="Classement">
+        <button class="sort-btn" data-list="for_you">Pour vous</button>
+        <button class="sort-btn" data-list="top">Les plus demandés</button>
+      </div>
+      <div class="shelf-chips" id="shelf-chips" role="group" aria-label="Rayon"></div>
+
+      <p class="popular-note" id="popular-note" hidden></p>
+      <div class="cover-grid" id="cover-grid"></div>
+    </section>
+
     <!-- ── Onglet Téléchargements ─────────────────────────── -->
     <section class="tab-panel" id="panel-downloads" hidden>
       <div class="dl-controls">
@@ -92,6 +107,29 @@
     </section>
 
   </main>
+
+  <!-- ══ FICHE D'UN LIVRE ════════════════════════════════════ -->
+  <dialog class="book-sheet" id="book-sheet" aria-labelledby="sheet-title">
+    <div class="sheet-scroll">
+      <button class="sheet-close" id="sheet-close" aria-label="Fermer">✕</button>
+      <div class="sheet-head">
+        <div class="sheet-cover" id="sheet-cover"></div>
+        <div class="sheet-info">
+          <h2 class="sheet-title" id="sheet-title"></h2>
+          <p class="sheet-author" id="sheet-author"></p>
+          <p class="sheet-rating" id="sheet-rating"></p>
+          <div class="fiche-tags" id="sheet-tags"></div>
+        </div>
+      </div>
+      <p class="sheet-reason" id="sheet-reason"></p>
+      <p class="sheet-synopsis" id="sheet-synopsis"></p>
+      <p class="sheet-release" id="sheet-release"></p>
+    </div>
+    <div class="sheet-footer">
+      <p class="sheet-error" id="sheet-error" role="alert" hidden></p>
+      <button class="btn-emprunter" id="sheet-borrow">EMPRUNTER</button>
+    </div>
+  </dialog>
 
   <!-- ══ TOAST ═══════════════════════════════════════════════ -->
   <div class="toast" id="toast" aria-live="polite"></div>

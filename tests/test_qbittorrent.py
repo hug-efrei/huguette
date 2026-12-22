@@ -71,7 +71,7 @@ async def test_get_torrents_logs_in_once_when_no_session():
 @respx.mock
 async def test_login_failure_raises():
     respx.post(f"{settings.qbit_url}/api/v2/auth/login").mock(
-        return_value=Response(200, text="Fails.")
+        return_value=Response(401)
     )
 
     with pytest.raises(RuntimeError):
