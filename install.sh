@@ -9,9 +9,10 @@
 #   QBIT_PASSWORD=xxxxx \
 #   ./install.sh
 #
-# Sans variables d'environnement, le script les demande de façon interactive.
-# Relancer ce script met à jour une installation existante (git pull +
-# réinstallation des dépendances + restart) au lieu de repartir de zéro.
+# Sans variables d'environnement, le script les demande de façon interactive
+# (à lancer alors avec `bash <(curl …)` : avec `curl … | bash`, il ne peut pas lire les réponses).
+# Relancer ce script met à jour une installation existante (dernière version,
+# dépendances, redémarrage) en gardant sa configuration.
 
 set -euo pipefail
 export LC_ALL=C DEBIAN_FRONTEND=noninteractive
@@ -45,17 +46,19 @@ prompt_if_empty() {
 
 echo "=== Huguette — installation LXC native ==="
 
+# Mise à jour : les réglages non fournis sont repris de l'installation existante.
+for var_name in PROWLARR_URL PROWLARR_API_KEY QBIT_URL QBIT_USERNAME QBIT_PASSWORD \
+  LIBRARY_URL C411_API_KEY BOOKORBIT_URL BOOKORBIT_USER BOOKORBIT_PASSWORD DATA_DIR; do
+  if [[ -z "${!var_name:-}" && -f "$ENV_FILE" ]]; then
+    printf -v "$var_name" '%s' "$(sed -n "s/^${var_name}=//p" "$ENV_FILE" | tail -n 1)"
+  fi
+done
+
 prompt_if_empty PROWLARR_URL "URL de Prowlarr (ex: http://192.168.1.25:9696)"
 prompt_if_empty PROWLARR_API_KEY "Clé API Prowlarr" secret
 prompt_if_empty QBIT_URL "URL de qBittorrent (ex: http://192.168.1.20:8080)"
 prompt_if_empty QBIT_USERNAME "Utilisateur qBittorrent"
 prompt_if_empty QBIT_PASSWORD "Mot de passe qBittorrent" secret
-# Réglages optionnels : repris de l'installation existante s'ils ne sont pas fournis.
-for var_name in LIBRARY_URL C411_API_KEY BOOKORBIT_URL BOOKORBIT_USER BOOKORBIT_PASSWORD; do
-  if [[ -z "${!var_name:-}" && -f "$ENV_FILE" ]]; then
-    printf -v "$var_name" '%s' "$(sed -n "s/^${var_name}=//p" "$ENV_FILE" | tail -n 1)"
-  fi
-done
 
 echo "--- Dépendances système ---"
 apt-get update -qq
@@ -108,6 +111,7 @@ C411_API_KEY=${C411_API_KEY:-}
 BOOKORBIT_URL=${BOOKORBIT_URL:-}
 BOOKORBIT_USER=${BOOKORBIT_USER:-}
 BOOKORBIT_PASSWORD=${BOOKORBIT_PASSWORD:-}
+DATA_DIR=${DATA_DIR:-data}
 EOF
 
 echo "--- Service systemd ---"

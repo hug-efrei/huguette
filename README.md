@@ -15,7 +15,7 @@ Interface web pixel art (style Pokémon FireRed) pour rechercher et acquérir de
 - [Installation — Docker depuis le repo](#installation--docker-depuis-le-repo)
 - [Installation — Python local](#installation--python-local-sans-docker)
 - [Installation — systemd](#installation--systemd-production-sans-docker)
-- [Script post-téléchargement (Calibre-Web-Automated)](#script-post-téléchargement-calibre-web-automated)
+- [Script post-téléchargement (BookOrbit)](#script-post-téléchargement-bookorbit)
 - [Mise à jour](#mise-à-jour)
 - [Commandes utiles](#commandes-utiles)
 - [Workflow de développement](#workflow-de-développement)
@@ -27,7 +27,8 @@ Interface web pixel art (style Pokémon FireRed) pour rechercher et acquérir de
 
 - Une instance **Prowlarr** accessible avec une clé API et au moins un indexeur ebook
 - Une instance **qBittorrent** (Web UI activée)
-- Une instance **BookOrbit** avec un compte de service dédié (permission "Book Dock" uniquement — voir la section script post-téléchargement)
+- Une instance **BookOrbit** avec un compte de service dédié (permission "Book Dock" — voir la section script post-téléchargement)
+- Optionnel : une clé API **C411**, pour l'onglet « Coups de cœur »
 - Pour Docker : `docker` ≥ 24 et `docker compose` v2
 - Pour le local : Python ≥ 3.11
 
@@ -45,15 +46,15 @@ Variables disponibles :
 
 | Variable | Description | Défaut |
 |---|---|---|
-| `PROWLARR_URL` | URL de Prowlarr | `http://192.168.1.203:9696` |
+| `PROWLARR_URL` | URL de Prowlarr | `http://192.168.1.25:9696` |
 | `PROWLARR_API_KEY` | Clé API Prowlarr | _(vide — obligatoire)_ |
-| `QBIT_URL` | URL de qBittorrent | `http://192.168.1.202:8080` |
-| `QBIT_USERNAME` | Login qBittorrent | `admin` |
-| `QBIT_PASSWORD` | Mot de passe qBittorrent | `adminadmin` |
+| `QBIT_URL` | URL de qBittorrent | `http://192.168.1.20:8080` |
+| `QBIT_USERNAME` | Login qBittorrent | _(vide — obligatoire)_ |
+| `QBIT_PASSWORD` | Mot de passe qBittorrent | _(vide — obligatoire)_ |
 | `LIBRARY_URL` | URL vers l'interface de lecture, ex: Joseph (optionnel) | _(vide — bouton masqué)_ |
 | `C411_API_KEY` | Clé API C411, active l'onglet « Coups de cœur » (optionnel) | _(vide — onglet masqué)_ |
-| `BOOKORBIT_URL` / `_USER` / `_PASSWORD` | Compte de service BookOrbit avec accès lecture à la bibliothèque, pour personnaliser les suggestions (optionnel) | _(vide — classement général seul)_ |
-| `DATA_DIR` | Cache du classement et des couvertures | `data` |
+| `BOOKORBIT_URL` / `BOOKORBIT_USER` / `BOOKORBIT_PASSWORD` | Compte de service BookOrbit avec accès lecture à la bibliothèque, pour personnaliser les suggestions (optionnel) | _(vide — classement général seul)_ |
+| `DATA_DIR` | Cache du classement et des couvertures (volume `huguette-data` avec Docker) | `data` |
 
 ### Onglet « Coups de cœur »
 
@@ -110,7 +111,7 @@ cd huguette
 cp .env.example .env
 $EDITOR .env
 
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate          # bash/zsh
 # source .venv/bin/activate.fish   # fish
 
@@ -128,10 +129,11 @@ Idéal pour un déploiement natif dans un LXC dédié.
 ### Installeur automatique (recommandé)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/hug-efrei/huguette/bookorbit-native/install.sh | bash
+# en root, dans le LXC
+bash <(curl -fsSL https://raw.githubusercontent.com/hug-efrei/huguette/main/install.sh)
 ```
 
-(remplacer `bookorbit-native` par `main` une fois la branche fusionnée). Sans variables d'environnement, le script demande interactivement `PROWLARR_URL`, `PROWLARR_API_KEY`, `QBIT_URL`, `QBIT_USERNAME`, `QBIT_PASSWORD`. Il installe Python/venv si besoin, crée un utilisateur système `huguette` dédié, installe les dépendances, écrit `/opt/huguette/.env` (permissions 600) et le service systemd, puis démarre. Relancer le script met à jour une installation existante (git pull + reinstall deps + restart).
+Sans variables d'environnement, le script demande interactivement `PROWLARR_URL`, `PROWLARR_API_KEY`, `QBIT_URL`, `QBIT_USERNAME`, `QBIT_PASSWORD`. Il installe Python/venv si besoin, crée un utilisateur système `huguette` dédié, installe les dépendances, écrit `/opt/huguette/.env` (permissions 600) et le service systemd, puis démarre. Relancer le script met à jour une installation existante en gardant sa configuration (dernière version de `main`, dépendances, redémarrage). Les réglages optionnels se passent en variables d'environnement ou s'ajoutent ensuite dans `.env`.
 
 ### Installation manuelle
 
@@ -142,7 +144,7 @@ sudo useradd --system --home /opt/huguette --shell /usr/sbin/nologin huguette
 sudo chown -R huguette:huguette /opt/huguette
 
 # 2. Créer le venv et installer les deps
-sudo -u huguette python -m venv /opt/huguette/.venv
+sudo -u huguette python3 -m venv /opt/huguette/.venv
 sudo -u huguette /opt/huguette/.venv/bin/pip install -r /opt/huguette/requirements.txt
 
 # 3. Configurer
@@ -166,7 +168,7 @@ Par défaut, un fichier envoyé au Book Dock reste **en attente de validation** 
 
 ### 1. Créer un compte de service dédié dans BookOrbit
 
-Dans BookOrbit (Réglages > Utilisateurs), crée un utilisateur avec la seule permission **Book Dock** — jamais le compte principal. Renseigne son mot de passe dans la configuration du script (étape suivante).
+Dans BookOrbit (Réglages > Utilisateurs), crée un utilisateur avec la seule permission **Book Dock** — jamais le compte principal. Pour personnaliser l'onglet « Coups de cœur » avec ce même compte, donne-lui aussi l'accès en lecture à la bibliothèque. Renseigne son mot de passe dans la configuration du script (étape suivante).
 
 ### 2. Configurer le script
 
@@ -291,7 +293,7 @@ git checkout -b feat/ma-nouvelle-fonctionnalite
 
 # 3. Coder, puis committer
 git add nom-du-fichier.py          # ajouter des fichiers précis
-git add frontend/app.js style.css  # ou plusieurs à la fois
+git add frontend/app.js frontend/style.css  # ou plusieurs à la fois
 git commit -m "Description courte de ce qui change"
 
 # 4. Pousser la branche sur GitHub
@@ -330,11 +332,13 @@ gh run list                 # runs CI récents
 ### Déployer après merge
 
 ```bash
-# Sur le LXC (ou toute machine avec Docker)
+# Avec Docker
 docker compose pull && docker compose up -d
 
+# Dans un LXC (systemd) : relancer install.sh en root
+bash /opt/huguette/install.sh
+
 # Vérifier
-docker compose logs -f
 curl http://localhost:8000/api/health
 ```
 
@@ -354,7 +358,7 @@ curl http://localhost:8000/api/health
 
 ```
 huguette/
-├── main.py              FastAPI app + endpoints (/api/search, /api/download, /api/status)
+├── main.py              FastAPI app + endpoints (voir la liste plus bas)
 ├── prowlarr.py          Client Prowlarr (recherche ebooks)
 ├── popular.py           Coups de cœur : classement, suggestions, tâche de fond
 ├── c411.py              Client C411 (catalogue, fichiers .torrent)
@@ -365,20 +369,31 @@ huguette/
 ├── frontend/
 │   ├── index.html       UI pixel art FireRed
 │   ├── style.css        Thème Pokémon (avatar canvas, dialogue box, fiches)
-│   └── app.js           Recherche, téléchargements, tri tri-état
+│   ├── app.js           Recherche, coups de cœur, téléchargements, tri tri-état
+│   └── fonts/           Polices pixel (servies localement)
+├── scripts/
+│   └── post-download.sh Envoi des livres terminés au Book Dock (machine qBittorrent)
+├── tests/               Tests unitaires (pytest)
+├── requirements.txt     Dépendances (+ requirements-dev.txt : pytest, ruff)
 ├── Dockerfile           Image Python 3.14-slim, user non-root, healthcheck
 ├── docker-compose.yml   Service `huguette` (image GHCR + build local)
 ├── deploy/
 │   └── huguette.service Unité systemd pour install native
 ├── install.sh           Installeur LXC natif (systemd, sans Docker)
-└── .github/workflows/
-    └── docker.yml       CI : build & push multi-arch sur GHCR
+└── .github/
+    ├── dependabot.yml   Mises à jour hebdomadaires proposées en PR
+    └── workflows/
+        ├── ci.yml       PR : lint, tests, image Docker + scan Trivy
+        └── docker.yml   main : build & push multi-arch sur GHCR + scan Trivy
 ```
 
 Endpoints :
 - `GET  /api/health` — ping
+- `GET  /api/health/deps` — état de Prowlarr et qBittorrent (503 si l'un est injoignable)
+- `GET  /api/config` — réglages utiles à l'interface
 - `GET  /api/search?q=…` — recherche d'ebooks via Prowlarr
-- `POST /api/download` — envoie un magnet à qBittorrent
+- `POST /api/download` — envoie à qBittorrent un résultat de recherche, désigné par son `guid`
 - `GET  /api/status` — état des torrents en cours
 - `GET  /api/popular` — suggestions et classement des livres
+- `GET  /api/popular/covers/{id}.jpg` — couverture d'un livre
 - `POST /api/popular/{hash}/download` — emprunte un livre du classement

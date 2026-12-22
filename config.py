@@ -2,9 +2,9 @@ from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
-    prowlarr_url: str = "http://192.168.1.203:9696"
+    prowlarr_url: str = "http://192.168.1.25:9696"
     prowlarr_api_key: str
-    qbit_url: str = "http://192.168.1.202:8080"
+    qbit_url: str = "http://192.168.1.20:8080"
     qbit_username: str
     qbit_password: str
     library_url: str = ""
