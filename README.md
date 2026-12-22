@@ -54,7 +54,15 @@ Variables disponibles :
 | `LIBRARY_URL` | URL vers l'interface de lecture, ex: Joseph (optionnel) | _(vide — bouton masqué)_ |
 | `C411_API_KEY` | Clé API C411, active l'onglet « Coups de cœur » (optionnel) | _(vide — onglet masqué)_ |
 | `BOOKORBIT_URL` / `BOOKORBIT_USER` / `BOOKORBIT_PASSWORD` | Compte de service BookOrbit avec accès lecture à la bibliothèque, pour personnaliser les suggestions (optionnel) | _(vide — classement général seul)_ |
-| `DATA_DIR` | Cache du classement et des couvertures (volume `huguette-data` avec Docker) | `data` |
+| `BOOKORBIT_PUBLIC_URL` | Adresse de BookOrbit vue par les lecteurs, pour le bouton « LIRE » (optionnel) | _(vide — bouton masqué)_ |
+| `DATA_DIR` | Cache du classement, des couvertures et des demandes (volume `huguette-data` avec Docker) | `data` |
+
+### Recherche et suivi
+
+- **Recherche** : les éditions d'un même livre sont regroupées, avec couverture et résumé d'Apple Books. Les livres déjà en rayon ou déjà demandés sont signalés.
+- **Téléchargements** : chaque demande est suivie jusqu'à l'arrivée du livre dans BookOrbit (demandé, téléchargé, disponible).
+
+Le repère « en rayon » et le suivi jusqu'à BookOrbit demandent les réglages `BOOKORBIT_*`. Sans clé C411, seules les fiches trouvées directement chez Apple habillent la recherche.
 
 ### Onglet « Coups de cœur »
 
@@ -170,25 +178,27 @@ Par défaut, un fichier envoyé au Book Dock reste **en attente de validation** 
 
 Dans BookOrbit (Réglages > Utilisateurs), crée un utilisateur avec la seule permission **Book Dock** — jamais le compte principal. Pour personnaliser l'onglet « Coups de cœur » avec ce même compte, donne-lui aussi l'accès en lecture à la bibliothèque. Renseigne son mot de passe dans la configuration du script (étape suivante).
 
-### 2. Configurer le script
+### 2. Déployer le script sur la machine qBittorrent
 
-Le script lit sa config depuis l'environnement — soit exportées avant l'appel, soit via le wrapper qBittorrent (étape 4) :
+```bash
+scp scripts/post-download.sh user@<ip-qbittorrent>:/opt/huguette-post-download.sh
+ssh user@<ip-qbittorrent> chmod +x /opt/huguette-post-download.sh
+```
+
+### 3. Configurer le script
+
+Créer `/opt/huguette-post-download.env` à côté du script, lisible par le seul utilisateur de qBittorrent (`chmod 600`) :
 
 ```bash
 BOOKORBIT_URL=http://192.168.1.24:3000   # URL de BookOrbit
 BOOKORBIT_USER=huguette                  # compte de service (permission Book Dock)
-BOOKORBIT_PASSWORD=xxxxx
+BOOKORBIT_PASSWORD='xxxxx'
+# Facultatif : alerte Telegram quand un livre n'arrive pas
+TELEGRAM_BOT_TOKEN=xxxxx
+TELEGRAM_CHAT_ID=xxxxx
 ```
 
-Le fichier de log est créé automatiquement à côté du script (ex. `/opt/huguette_post_download.log`), pas dans `/tmp`, pour survivre à un redémarrage.
-
-### 3. Déployer le script sur la machine qBittorrent
-
-```bash
-# Copier le script sur la machine qui héberge qBittorrent
-scp scripts/post-download.sh user@<ip-qbittorrent>:/opt/huguette-post-download.sh
-ssh user@<ip-qbittorrent> chmod +x /opt/huguette-post-download.sh
-```
+Si BookOrbit ne répond pas, le script fait 5 essais répartis sur une quarantaine de minutes. En cas d'échec définitif, ou si le téléchargement ne contient aucun livre lisible, il l'écrit dans son journal et envoie l'alerte.
 
 ### 4. Configurer qBittorrent
 
@@ -196,10 +206,10 @@ Dans **qBittorrent → Outils → Options → Téléchargements**, activer :
 
 > ☑ Exécuter un programme externe à la fin d'un torrent
 
-Renseigner la commande suivante (les variables d'environnement sont injectées avant l'appel du script) :
+Renseigner la commande suivante :
 
 ```
-env BOOKORBIT_URL=http://192.168.1.24:3000 BOOKORBIT_USER=huguette BOOKORBIT_PASSWORD=xxxxx /opt/huguette-post-download.sh "%L" "%F" "%N"
+/opt/huguette-post-download.sh "%L" "%F" "%N"
 ```
 
 | Paramètre qBit | Signification |
@@ -219,11 +229,8 @@ cat /opt/huguette_post_download.log
 
 Un log réussi ressemble à :
 ```
---- 2026-04-30 12:00:00 ---
-Analyse : Mon.Livre.epub (Catégorie détectée : huguette)
-Cible détectée : Mon.Livre.epub
--> Succès : envoyé au Book Dock BookOrbit (en attente de validation/finalisation).
-Traitement terminé.
+2026-12-22 12:00:00 [4242] Téléchargement terminé : Mon.Livre.epub
+2026-12-22 12:00:01 [4242] Mon.Livre.epub : envoyé au Book Dock BookOrbit
 ```
 
 ---
@@ -360,10 +367,12 @@ curl http://localhost:8000/api/health
 huguette/
 ├── main.py              FastAPI app + endpoints (voir la liste plus bas)
 ├── prowlarr.py          Client Prowlarr (recherche ebooks)
-├── popular.py           Coups de cœur : classement, suggestions, tâche de fond
+├── search.py            Recherche : éditions regroupées, fiches, présence en rayon
+├── tracking.py          Suivi des demandes jusqu'à l'arrivée en rayon
+├── popular.py           Bibliothèque et coups de cœur : classement, suggestions, tâche de fond
 ├── c411.py              Client C411 (catalogue, fichiers .torrent)
 ├── metadata.py          Correspondance avec Apple Books (couvertures, résumés)
-├── bookorbit.py         Lecture de la bibliothèque BookOrbit
+├── bookorbit.py         Lecture de BookOrbit (bibliothèque et Book Dock)
 ├── qbittorrent.py       Client qBittorrent (ajout torrent + statut)
 ├── config.py            Settings via pydantic-settings (lit .env)
 ├── frontend/
@@ -380,6 +389,7 @@ huguette/
 ├── docker-compose.yml   Service `huguette` (image GHCR + build local)
 ├── deploy/
 │   └── huguette.service Unité systemd pour install native
+├── ROADMAP.md           Idées à venir
 ├── install.sh           Installeur LXC natif (systemd, sans Docker)
 └── .github/
     ├── dependabot.yml   Mises à jour hebdomadaires proposées en PR
@@ -393,8 +403,9 @@ Endpoints :
 - `GET  /api/health/deps` — état de Prowlarr et qBittorrent (503 si l'un est injoignable)
 - `GET  /api/config` — réglages utiles à l'interface
 - `GET  /api/search?q=…` — recherche d'ebooks via Prowlarr
-- `POST /api/download` — envoie à qBittorrent un résultat de recherche, désigné par son `guid`
-- `GET  /api/status` — état des torrents en cours
+- `GET  /api/search/{id}` — fiche d'un résultat que la recherche n'a pas reconnu
+- `POST /api/download` — envoie à qBittorrent un résultat de recherche, désigné par son identifiant
+- `GET  /api/status` — suivi des demandes
 - `GET  /api/popular` — suggestions et classement des livres
-- `GET  /api/popular/covers/{id}.jpg` — couverture d'un livre
+- `GET  /api/covers/{id}.jpg` — couverture d'un livre
 - `POST /api/popular/{hash}/download` — emprunte un livre du classement

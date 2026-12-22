@@ -3,6 +3,7 @@ import asyncio
 import html
 import logging
 import re
+import time
 import unicodedata
 
 import httpx
@@ -13,10 +14,13 @@ ITUNES_URL = "https://itunes.apple.com"
 ITUNES_DELAY = 3.2  # l'API publique tolère environ 20 requêtes par minute
 
 _client: httpx.AsyncClient | None = None
+_turn: asyncio.Lock | None = None
+_last_call = 0.0
 
 
 def startup() -> None:
-    global _client
+    global _client, _turn
+    _turn = asyncio.Lock()
     _client = httpx.AsyncClient(timeout=20.0)
 
 
@@ -63,6 +67,10 @@ def without_series(title: str) -> str:
     found = _VOLUME.search(title)
     rest = title[found.end():].strip(" -:.") if found else ""
     return rest if len(words(rest)) > 1 else title
+
+
+def without_subtitle(title: str) -> str:
+    return re.split(r"\s[-–:]\s|\s?:\s|\(", title)[0].strip() or title
 
 
 # ── Fiche C411 ────────────────────────────────────────────
@@ -153,7 +161,7 @@ def match_score(release: str, item: dict) -> float:
         targets.append({w for w in own if len(w) > 2} or set(own))
     best = 0.0
     # Apple ajoute souvent un sous-titre commercial (« … - Nouveau roman 2026 »).
-    for title in {full_title, re.split(r"\s[-–:]\s|\s?:\s|\(", full_title)[0]}:
+    for title in {full_title, without_subtitle(full_title)}:
         title_words = [w for w in words(title) if len(w) > 2 and w != "tome"] or words(title)
         if not title_words:
             continue
@@ -164,11 +172,21 @@ def match_score(release: str, item: dict) -> float:
     return best
 
 
-async def _itunes(path: str, params: dict) -> list[dict]:
+async def _wait_turn() -> None:
+    """Espace les appels de toute l'application : recherches des lecteurs et tâche de fond."""
+    global _last_call
+    assert _turn is not None, "Client métadonnées non initialisé (lifespan manquant)"
+    async with _turn:
+        await asyncio.sleep(max(0.0, _last_call + ITUNES_DELAY - time.monotonic()))
+        _last_call = time.monotonic()
+
+
+async def _itunes(path: str, params: dict, patient: bool = True) -> list[dict]:
     if _client is None:
         raise RuntimeError("Client métadonnées non initialisé (lifespan manquant)")
-    for wait in (0, 60, 120):
-        await asyncio.sleep(wait or ITUNES_DELAY)
+    for wait in (0, 60, 120) if patient else (0,):
+        await asyncio.sleep(wait)
+        await _wait_turn()
         resp = await _client.get(f"{ITUNES_URL}{path}", params={**params, "country": "fr"})
         if resp.status_code not in (403, 429):
             resp.raise_for_status()
@@ -176,10 +194,20 @@ async def _itunes(path: str, params: dict) -> list[dict]:
     raise RuntimeError("Apple Books limite les requêtes")
 
 
-async def find_book(release: str, details: dict) -> dict | None:
+async def search_catalog(query: str) -> list[dict]:
+    """Fiches Apple Books pour une recherche de lecteur : un seul appel habille la plupart des résultats."""
+    return await _itunes("/search", {"term": query, "media": "ebook", "entity": "ebook", "limit": 100}, patient=False)
+
+
+def pick_book(release: str, items: list[dict]) -> dict | None:
+    best = max(items, key=lambda i: match_score(release, i), default=None)
+    return _from_itunes(best) if best and match_score(release, best) >= 0.6 else None
+
+
+async def find_book(release: str, details: dict, patient: bool = True) -> dict | None:
     """Cherche la fiche Apple Books d'une release : ISBN d'abord, puis titre et auteur."""
     if details["isbn"]:
-        items = await _itunes("/lookup", {"isbn": details["isbn"]})
+        items = await _itunes("/lookup", {"isbn": details["isbn"]}, patient)
         if items and match_score(release, items[0]) > 0.3:
             return _from_itunes(items[0])
 
@@ -188,10 +216,9 @@ async def find_book(release: str, details: dict) -> dict | None:
         queries.append(f"{details['title']} {details['author']}")
     queries += [without_series(clean_release(release)), clean_release(release)]
     for query in dict.fromkeys(queries):
-        items = await _itunes("/search", {"term": query, "media": "ebook", "entity": "ebook", "limit": 8})
-        best = max(items, key=lambda i: match_score(release, i), default=None)
-        if best and match_score(release, best) >= 0.6:
-            return _from_itunes(best)
+        items = await _itunes("/search", {"term": query, "media": "ebook", "entity": "ebook", "limit": 8}, patient)
+        if book := pick_book(release, items):
+            return book
     return None
 
 

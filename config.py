@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     bookorbit_url: str = ""
     bookorbit_user: str = ""
     bookorbit_password: str = ""
+    # Adresse de BookOrbit vue par les lecteurs, pour ouvrir un livre depuis Huguette.
+    bookorbit_public_url: str = ""
     data_dir: str = "data"
 
     model_config = {"env_file": ".env"}

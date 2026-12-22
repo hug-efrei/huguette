@@ -14,9 +14,10 @@ import metadata
 import popular
 import prowlarr
 import qbittorrent
+import search
+import tracking
 from config import settings
 from prowlarr import ping as ping_prowlarr
-from prowlarr import search_books
 from qbittorrent import add_torrent, add_torrent_file, get_all_hashes, get_torrents
 from qbittorrent import ping as ping_qbit
 
@@ -48,6 +49,7 @@ async def lifespan(app: FastAPI):
     c411.startup()
     metadata.startup()
     popular.startup()
+    tracking.startup()
     yield
     await popular.shutdown()
     await metadata.shutdown()
@@ -61,6 +63,15 @@ app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 
+async def _requested_hashes() -> set[str]:
+    try:
+        return await get_all_hashes()
+    except Exception:
+        # Sans qBittorrent, on perd seulement le repère « déjà demandé ».
+        logger.warning("qBittorrent injoignable, livres déjà demandés non signalés")
+        return set()
+
+
 class DownloadRequest(BaseModel):
     guid: str
     title: str = ""
@@ -72,11 +83,25 @@ async def api_search(request: Request, q: str):
     if not q.strip():
         raise HTTPException(status_code=400, detail="Requête vide")
     try:
-        results = await search_books(q.strip())
+        results = await search.search(q.strip(), await _requested_hashes())
         return {"results": results, "count": len(results)}
     except Exception:
         logger.exception("Erreur recherche Prowlarr")
         raise HTTPException(status_code=502, detail="Prowlarr indisponible")
+
+
+@app.get("/api/search/{result_id}")
+@limiter.limit("60/minute")
+async def api_search_details(request: Request, result_id: str):
+    """Fiche d'un résultat que la recherche n'a pas su habiller."""
+    try:
+        details = await search.describe(result_id)
+    except Exception as exc:
+        logger.warning("fiche indisponible : %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="Fiche indisponible pour le moment")
+    if details is None:
+        raise HTTPException(status_code=404, detail="Résultat expiré, relancez la recherche")
+    return details
 
 
 @app.post("/api/download")
@@ -88,8 +113,14 @@ async def api_download(req: DownloadRequest):
             detail="Résultat de recherche introuvable ou expiré, relancez la recherche",
         )
     try:
+        if req.guid in await get_all_hashes():
+            raise HTTPException(status_code=409, detail="Ce livre a déjà été demandé")
         ok = await add_torrent(link, req.title)
+        if ok:
+            tracking.remember(req.guid)
         return {"success": ok}
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Erreur ajout torrent qBittorrent")
         raise HTTPException(status_code=502, detail="qBittorrent indisponible")
@@ -99,20 +130,23 @@ async def api_download(req: DownloadRequest):
 async def api_popular():
     if not popular.enabled():
         raise HTTPException(status_code=404, detail="Classement non configuré")
-    try:
-        requested = await get_all_hashes()
-    except Exception:
-        # Sans qBittorrent, on perd seulement le repère « déjà demandé ».
-        logger.warning("qBittorrent injoignable, livres déjà demandés non signalés")
-        requested = set()
-    return await popular.get_lists(requested)
+    return await popular.get_lists(await _requested_hashes())
 
 
-@app.get("/api/popular/covers/{itunes_id}.jpg")
-async def api_popular_cover(itunes_id: int):
+@app.get("/api/covers/{itunes_id}.jpg")
+async def api_cover(itunes_id: int):
     path = popular.cover_path(itunes_id)
     if not path.is_file():
-        raise HTTPException(status_code=404, detail="Couverture introuvable")
+        artwork = search.get_artwork(itunes_id)
+        if not artwork:
+            raise HTTPException(status_code=404, detail="Couverture introuvable")
+        try:
+            content = await metadata.download_cover(artwork)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        except Exception as exc:
+            logger.warning("couverture %s indisponible : %s", itunes_id, type(exc).__name__)
+            raise HTTPException(status_code=502, detail="Couverture indisponible")
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=2592000"})
 
 
@@ -124,7 +158,10 @@ async def api_popular_download(info_hash: str):
     try:
         if info_hash in await get_all_hashes():
             raise HTTPException(status_code=409, detail="Ce livre a déjà été demandé")
-        return {"success": await add_torrent_file(await c411.get_torrent_file(info_hash))}
+        ok = await add_torrent_file(await c411.get_torrent_file(info_hash))
+        if ok:
+            tracking.remember(info_hash)
+        return {"success": ok}
     except HTTPException:
         raise
     except Exception as exc:
@@ -136,8 +173,7 @@ async def api_popular_download(info_hash: str):
 @app.get("/api/status")
 async def api_status():
     try:
-        torrents = await get_torrents()
-        return {"torrents": torrents}
+        return {"torrents": await tracking.follow(await get_torrents())}
     except Exception:
         logger.exception("Erreur récupération torrents")
         raise HTTPException(status_code=502, detail="qBittorrent indisponible")
