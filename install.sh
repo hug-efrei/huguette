@@ -48,8 +48,7 @@ echo "=== Huguette — installation LXC native ==="
 
 # Mise à jour : les réglages non fournis sont repris de l'installation existante.
 for var_name in PROWLARR_URL PROWLARR_API_KEY QBIT_URL QBIT_USERNAME QBIT_PASSWORD \
-  LIBRARY_URL C411_API_KEY BOOKORBIT_URL BOOKORBIT_USER BOOKORBIT_PASSWORD \
-  BOOKORBIT_PUBLIC_URL DATA_DIR; do
+  LIBRARY_URL C411_API_KEY BOOKORBIT_URL BOOKORBIT_USER BOOKORBIT_PASSWORD DATA_DIR; do
   if [[ -z "${!var_name:-}" && -f "$ENV_FILE" ]]; then
     printf -v "$var_name" '%s' "$(sed -n "s/^${var_name}=//p" "$ENV_FILE" | tail -n 1)"
   fi
@@ -112,7 +111,6 @@ C411_API_KEY=${C411_API_KEY:-}
 BOOKORBIT_URL=${BOOKORBIT_URL:-}
 BOOKORBIT_USER=${BOOKORBIT_USER:-}
 BOOKORBIT_PASSWORD=${BOOKORBIT_PASSWORD:-}
-BOOKORBIT_PUBLIC_URL=${BOOKORBIT_PUBLIC_URL:-}
 DATA_DIR=${DATA_DIR:-data}
 EOF
 

@@ -51,16 +51,15 @@ Variables disponibles :
 | `QBIT_URL` | URL de qBittorrent | `http://192.168.1.20:8080` |
 | `QBIT_USERNAME` | Login qBittorrent | _(vide — obligatoire)_ |
 | `QBIT_PASSWORD` | Mot de passe qBittorrent | _(vide — obligatoire)_ |
-| `LIBRARY_URL` | URL vers l'interface de lecture, ex: Joseph (optionnel) | _(vide — bouton masqué)_ |
+| `LIBRARY_URL` | Adresse de [Joseph](https://github.com/hug-efrei/joseph), où les lecteurs récupèrent leurs livres (optionnel) | _(vide — boutons « LIBRAIRIE » et « VOIR » masqués)_ |
 | `C411_API_KEY` | Clé API C411, active l'onglet « Coups de cœur » (optionnel) | _(vide — onglet masqué)_ |
 | `BOOKORBIT_URL` / `BOOKORBIT_USER` / `BOOKORBIT_PASSWORD` | Compte de service BookOrbit avec accès lecture à la bibliothèque, pour personnaliser les suggestions (optionnel) | _(vide — classement général seul)_ |
-| `BOOKORBIT_PUBLIC_URL` | Adresse de BookOrbit vue par les lecteurs, pour le bouton « LIRE » (optionnel) | _(vide — bouton masqué)_ |
 | `DATA_DIR` | Cache du classement, des couvertures et des demandes (volume `huguette-data` avec Docker) | `data` |
 
 ### Recherche et suivi
 
 - **Recherche** : les éditions d'un même livre sont regroupées, avec couverture et résumé d'Apple Books. Les livres déjà en rayon ou déjà demandés sont signalés.
-- **Téléchargements** : chaque demande est suivie jusqu'à l'arrivée du livre dans BookOrbit (demandé, téléchargé, disponible).
+- **Téléchargements** : chaque demande est suivie jusqu'à l'arrivée du livre en rayon (demandé, téléchargé, disponible). BookOrbit range les livres et Joseph les présente aux lecteurs : dès qu'un livre est rangé, le bouton « VOIR » l'ouvre dans Joseph.
 
 Le repère « en rayon » et le suivi jusqu'à BookOrbit demandent les réglages `BOOKORBIT_*`. Sans clé C411, seules les fiches trouvées directement chez Apple habillent la recherche.
 
