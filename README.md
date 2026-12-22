@@ -300,7 +300,7 @@ git push -u origin feat/ma-nouvelle-fonctionnalite
 
 # 5. Ouvrir une Pull Request
 gh pr create --title "Titre de la PR" --body "Description des changements"
-# → la CI se lance automatiquement (lint + smoke test)
+# → la CI se lance automatiquement (lint, tests, image Docker + scan Trivy)
 # → si tout est vert, merger sur GitHub
 
 # 6. Après le merge, nettoyer en local
