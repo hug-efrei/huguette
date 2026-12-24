@@ -65,8 +65,9 @@ const DIALOGUES = {
   search: "Je fouille mes registres… Un instant, je vous prie.",
   found:  (n) => `Voici ce que j'ai trouvé : ${n} livre${n > 1 ? 's' : ''}. Lequel vous convient ?`,
   none:   "Toutes mes excuses, je n'ai rien trouvé dans les archives pour cette requête.",
-  dl_ok:  "Très bien ! Je m'en occupe. Suivez son arrivée dans l'onglet Téléchargements.",
-  status: "Voici où en sont vos demandes.",
+  dl_ok:  "Très bien ! Je m'en occupe. Vous le retrouverez dans l'onglet Demandes.",
+  ready:  (title) => `«\u00a0${title}\u00a0» est prêt ! Il vous attend dans l'onglet Demandes.`,
+  status: "Voici où en sont les demandes. Un livre prêt se récupère avec le bouton bleu.",
   popular_wait: "Je consulte le registre des emprunts…",
   popular_you: "J'ai regardé vos étagères : voici ce qui devrait vous plaire.",
   popular_top: "Voici les ouvrages que l'on me réclame le plus en ce moment.",
@@ -105,12 +106,16 @@ function setDialogue(text) {
 
 let _toastTimer = null;
 
-function showToast(msg, type = 'info') {
+// Avec onTap, le message reste plus longtemps et se touche.
+function showToast(msg, type = 'info', onTap = null) {
   const el = document.getElementById('toast');
+  const hide = () => { el.className = 'toast'; el.onclick = null; el.tabIndex = -1; };
   el.textContent = msg;
-  el.className = `toast show toast-${type}`;
+  el.className = `toast show toast-${type}${onTap ? ' toast-tap' : ''}`;
+  el.onclick = onTap && (() => { hide(); onTap(); });
+  el.tabIndex = onTap ? 0 : -1;
   clearTimeout(_toastTimer);
-  _toastTimer = setTimeout(() => { el.className = 'toast'; }, 3500);
+  _toastTimer = setTimeout(hide, onTap ? 12000 : 3500);
 }
 
 // ── Utilitaires ───────────────────────────────────────────
@@ -279,20 +284,104 @@ const DL_SORTERS_DESC = {
   progress: (a, b) => (b.progress || 0) - (a.progress || 0),
 };
 
-// Étape atteinte (sur STEPS) et phrase affichée au lecteur
-const STEPS = ['Demandé', 'Téléchargé', 'Disponible'];
+// Étape atteinte (sur STEPS), titre et explication affichés au lecteur
+const SLOW = 90; // secondes : un livre arrive d'ordinaire en 30 s
+const LATER = "Vous pouvez fermer cette page : il vous attendra dans l'onglet Demandes.";
+const STEPS = ['Demandé', 'Reçu', 'Prêt'];
 const STAGES = {
-  requested:   { step: 0, text: () => "En attente d'un exemplaire à copier" },
-  downloading: { step: 0, text: (t) => `Copie en cours : ${Math.floor(t.progress * 100)} %${t.dlspeed ? ` (${formatBytes(t.dlspeed)}/s)` : ''}` },
-  arriving:    { step: 1, text: () => 'Huguette le range en rayon…' },
-  review:      { step: 1, text: () => 'Reçu, en attente de rangement' },
-  downloaded:  { step: 1, text: () => 'Téléchargé, pas retrouvé en rayon' },
-  available:   { step: 2, text: () => 'Disponible en rayon' },
-  error:       { step: 0, text: () => 'Le téléchargement a échoué', error: true },
+  checking:    { step: 0, title: 'Déjà demandé', text: () => 'Je regarde où en est ce livre…' },
+  requested:   {
+    step: 0,
+    title: "C'est demandé !",
+    text: (t) => (t.age > SLOW
+      ? `Aucun exemplaire n'est libre pour l'instant. L'attente peut durer quelques heures, parfois plusieurs jours. ${LATER}`
+      : "Vous n'avez rien à faire : le livre arrive, en général en moins d'une minute."),
+  },
+  downloading: { step: 0, title: 'Il arrive…', text: (t) => `Copie en cours : ${Math.floor(t.progress * 100)} %.${t.age > SLOW ? ` ${LATER}` : ''}` },
+  arriving:    {
+    step: 1,
+    title: 'Bien reçu !',
+    text: (t) => (t.age > SLOW ? `Le rangement prend plus de temps que d'habitude. ${LATER}` : 'Je le range en rayon, encore quelques secondes…'),
+  },
+  review:      { step: 1, title: 'Bien reçu !', text: () => `Il doit être vérifié avant d'être mis en rayon. ${LATER}` },
+  downloaded:  { step: 1, title: 'Bien reçu', text: () => "Je ne le retrouve pas en rayon. Il y est peut-être sous un autre titre : cherchez-le dans la librairie." },
+  bundle:      { step: 1, title: 'Lot bien reçu', text: () => 'Ses livres apparaissent un par un dans la librairie.' },
+  available:   { step: 2, title: 'Votre livre est prêt !', text: () => 'Touchez «\u00a0Récupérer le livre\u00a0», puis «\u00a0Télécharger\u00a0» sous sa couverture.' },
+  error:       { step: 0, title: "La copie a échoué", text: () => 'Essayez une autre édition de ce livre, ou réessayez plus tard.', error: true },
 };
 
-function readLink(url) {
-  const link = el('a', 'btn-lire', 'VOIR');
+function stageOf(t) {
+  return STAGES[t.bundle && ['arriving', 'downloaded'].includes(t.stage) ? 'bundle' : t.stage];
+}
+
+// Où aller chercher le livre : sa page, ou la librairie quand on ne sait pas mieux
+function pickupLink(t) {
+  const stage = stageOf(t);
+  if (t.book_url) return { url: t.book_url, label: 'RECUPERER LE LIVRE' };
+  if (_libraryUrl && (stage === STAGES.bundle || stage === STAGES.downloaded)) return { url: _libraryUrl, label: 'OUVRIR LA LIBRAIRIE' };
+  return null;
+}
+
+function buildSteps(stage) {
+  return STEPS.map((name, i) => {
+    const step = el('li', i <= stage.step ? 'done' : '', name);
+    if (i === stage.step) step.setAttribute('aria-current', 'step');
+    return step;
+  });
+}
+
+// ── Demandes faites sur cet appareil ──────────────────────
+// Huguette n'a pas de comptes : le navigateur retient ce qui a été demandé ici,
+// pour prévenir le lecteur quand son livre est prêt.
+
+const MINE_KEY = 'huguette.demandes';
+let _libraryUrl = '';
+let _mine = loadMine(); // { id, title, at, state: 'waiting' | 'ready' | 'seen' }
+
+function loadMine() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(MINE_KEY));
+    return Array.isArray(saved) ? saved : [];
+  } catch { return []; }
+}
+
+function saveMine() {
+  try { localStorage.setItem(MINE_KEY, JSON.stringify(_mine.slice(-100))); } catch { /* navigation privée */ }
+  const ready = _mine.filter((m) => m.state === 'ready').length;
+  const count = document.getElementById('nav-count');
+  count.hidden = !ready;
+  count.textContent = `${ready} PRET${ready > 1 ? 'S' : ''}`;
+}
+
+function rememberMine(id, title) {
+  _mine = [..._mine.filter((m) => m.id !== id), { id, title, at: Date.now(), state: 'waiting' }];
+  saveMine();
+}
+
+function markSeen(id) {
+  const seen = _mine.filter((m) => m.state === 'ready' && (!id || m.id === id));
+  if (!seen.length) return;
+  seen.forEach((m) => { m.state = 'seen'; });
+  saveMine();
+}
+
+// Appelé à chaque lecture du suivi
+function noticeArrivals(torrents) {
+  const arrived = _mine.filter((m) => m.state === 'waiting' && torrents.some((t) => t.hash === m.id && t.stage === 'available'));
+  if (!arrived.length) return;
+  arrived.forEach((m) => { m.state = 'ready'; });
+  saveMine();
+  if (!document.getElementById('panel-downloads').hidden) { markSeen(); return; }
+  const others = arrived.filter((m) => m.id !== _trackedId);
+  if (_trackedId) markSeen(_trackedId); // la fiche ouverte l'annonce déjà
+  if (!others.length) return;
+  const { title } = others[others.length - 1];
+  setDialogue(DIALOGUES.ready(title));
+  showToast(`«\u00a0${title}\u00a0» est prêt. Touchez pour le récupérer.`, 'success', showDownloads);
+}
+
+function readLink({ url, label }) {
+  const link = el('a', 'btn-lire', label);
   link.href = url;
   link.target = '_blank';
   link.rel = 'noopener';
@@ -300,17 +389,13 @@ function readLink(url) {
 }
 
 function buildDownload(t) {
-  const stage = STAGES[t.stage];
+  const stage = stageOf(t);
   const item = el('div', 'dl-item');
   const cover = el('div', 'dl-cover');
   cover.append(buildCover(t));
 
   const steps = el('ol', 'dl-steps');
-  STEPS.forEach((name, i) => {
-    const step = el('li', i <= stage.step ? 'done' : '', name);
-    if (i === stage.step) step.setAttribute('aria-current', 'step');
-    steps.append(step);
-  });
+  steps.append(...buildSteps(stage));
 
   const body = el('div', 'dl-body');
   body.append(el('div', 'dl-item-name', t.title));
@@ -323,11 +408,12 @@ function buildDownload(t) {
     wrap.append(bar);
     body.append(wrap);
   }
-  body.append(el('p', stage.error ? 'dl-stage dl-stage-error' : 'dl-stage', stage.text(t)));
+  body.append(el('p', stage.error ? 'dl-stage dl-stage-error' : 'dl-stage', stage === STAGES.available ? 'Prêt à récupérer' : stage.text(t)));
   if (t.added_on) {
     body.append(el('p', 'dl-date', `Demandé le ${new Date(t.added_on * 1000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}`));
   }
-  if (t.book_url) body.append(readLink(t.book_url));
+  const pickup = pickupLink(t);
+  if (pickup) body.append(readLink({ ...pickup, label: t.book_url ? 'RECUPERER' : 'LIBRAIRIE' }));
   item.append(cover, body);
   return item;
 }
@@ -340,11 +426,18 @@ function renderDownloads(torrents) {
     sorted.sort(_dlSortDir === 'asc' ? (a, b) => cmp(b, a) : cmp);
   }
   // Rien de neuf : on ne touche pas à la page, relue toutes les 5 secondes.
-  const state = JSON.stringify(sorted.map((t) => [t.hash, t.stage, t.title, t.cover, t.book_url, t.progress, t.dlspeed]));
+  const state = JSON.stringify(sorted.map((t) => [t.hash, t.stage, t.title, t.cover, t.book_url, t.progress, t.age > SLOW]));
   if (state === _lastRendered) return;
   _lastRendered = state;
+  const ids = new Set(_mine.map((m) => m.id));
+  const here = sorted.filter((t) => ids.has(t.hash));
+  const others = sorted.filter((t) => !ids.has(t.hash));
+  const rows = here.length
+    ? [el('h2', 'dl-group', 'Vos demandes'), ...here.map(buildDownload),
+      ...(others.length ? [el('h2', 'dl-group', 'Toutes les autres demandes'), ...others.map(buildDownload)] : [])]
+    : others.map(buildDownload);
   document.getElementById('dl-list').replaceChildren(
-    ...(sorted.length ? sorted.map(buildDownload) : [el('p', 'dl-empty', 'Aucune demande pour le moment.')]),
+    ...(rows.length ? rows : [el('p', 'dl-empty', "Aucune demande pour le moment. Cherchez un livre, puis touchez «\u00a0Emprunter\u00a0».")]),
   );
 }
 
@@ -403,7 +496,7 @@ function buildCard(book, rank = 0) {
   frame.append(buildCover(book));
   if (rank) frame.append(el('span', 'cover-rank', String(rank)));
   if (book.owned) frame.append(el('span', 'cover-owned', '✓ EN RAYON'));
-  else if ((book.editions || []).some((e) => e.requested)) frame.append(el('span', 'cover-owned', '✓ DEMANDE'));
+  else if (book.requested || (book.editions || []).some((e) => e.requested)) frame.append(el('span', 'cover-owned', '✓ DEMANDE'));
   card.append(frame, el('span', 'cover-title', book.title));
   if (book.author) card.append(el('span', 'cover-author', book.author));
   const editions = (book.editions || []).length;
@@ -459,6 +552,58 @@ async function onShowPopular() {
 // ── Fiche d'un livre (recherche et coups de cœur) ─────────
 
 let _sheetEdition = null; // édition choisie, pour un livre venu de la recherche
+let _trackedId    = null; // demande suivie dans la fiche ouverte
+
+// Demande à suivre : l'édition choisie, ou celle du classement
+function requestedId(book) {
+  if (_sheetEdition) return _sheetEdition.requested ? _sheetEdition.id : null;
+  return book.owned ? null : book.requested || null;
+}
+
+function sheetTorrent(book) {
+  const known = _lastTorrents.find((t) => t.hash === _trackedId);
+  if (known) return known;
+  // qBittorrent met un instant à connaître une demande toute neuve.
+  const mine = _mine.find((m) => m.id === _trackedId);
+  const age = mine ? (Date.now() - mine.at) / 1000 : 0;
+  return { stage: mine ? 'requested' : 'checking', title: book.title, progress: 0, age };
+}
+
+function fillTracking(book) {
+  _trackedId = requestedId(book);
+  const tracking = _trackedId !== null;
+  document.getElementById('sheet-track').hidden = !tracking;
+  document.getElementById('sheet-continue').hidden = !tracking;
+  document.getElementById('sheet-borrow').hidden = tracking || (book.owned && !_sheetEdition);
+  const hint = document.getElementById('sheet-hint');
+  const read = document.getElementById('sheet-read');
+  let pickup = book.book_url ? { url: book.book_url, label: 'RECUPERER LE LIVRE' } : null;
+
+  if (tracking) {
+    const torrent = sheetTorrent(book);
+    const stage = stageOf(torrent);
+    pickup = pickupLink(torrent);
+    const title = document.getElementById('track-title');
+    if (title.textContent !== stage.title) title.textContent = stage.title; // relu à voix haute seulement s'il change
+    document.getElementById('track-steps').replaceChildren(...buildSteps(stage));
+    document.getElementById('track-text').textContent = stage.text(torrent);
+    // Résumé et édition n'aident plus ; changer d'édition reste utile si celle-ci n'arrive pas.
+    const stuck = stage.error || (stage.step < 2 && torrent.age > SLOW);
+    document.getElementById('sheet-editions').hidden = !stuck || (book.editions || []).length < 2;
+    ['sheet-reason', 'sheet-synopsis', 'sheet-release'].forEach((id) => { document.getElementById(id).hidden = true; });
+    hint.textContent = '';
+    if (torrent.stage === 'available') markSeen(_trackedId);
+  } else if (book.owned) {
+    hint.textContent = '';
+  } else {
+    hint.textContent = _sheetEdition && !_sheetEdition.seeders
+      ? "Délai incertain : personne ne partage cet exemplaire en ce moment."
+      : "Prêt en une minute environ. Vous le téléchargerez ensuite depuis la librairie.";
+  }
+  hint.hidden = !hint.textContent;
+  read.hidden = !pickup;
+  if (pickup) { read.href = pickup.url; read.textContent = pickup.label; }
+}
 
 function editionLabel(edition) {
   return [
@@ -521,15 +666,15 @@ function fillSheet(book) {
     ...tags.filter(Boolean).map((t) => el('span', 'sheet-tag', String(t))),
   );
   renderEditions(book);
-  const read = document.getElementById('sheet-read');
-  read.hidden = !book.book_url;
-  if (book.book_url) read.href = book.book_url;
+  fillTracking(book);
   refreshBorrowButton();
 }
 
 function openSheet(book) {
   _sheetBook = book;
-  _sheetEdition = book.editions ? book.editions[0] : null;
+  _sheetEdition = book.editions
+    ? (!book.owned && book.editions.find((e) => e.requested)) || book.editions[0]
+    : null;
   document.getElementById('sheet-error').hidden = true;
   fillSheet(book);
   describeBook(book);
@@ -537,20 +682,17 @@ function openSheet(book) {
   const sheet = document.getElementById('book-sheet');
   sheet.showModal();
   sheet.querySelector('.sheet-scroll').scrollTop = 0;
+  if (_trackedId) pollStatus();
   // Le bouton « retour » du téléphone ferme la fiche au lieu de quitter la page.
   history.pushState({ sheet: true }, '');
 }
 
 function refreshBorrowButton() {
   const btn = document.getElementById('sheet-borrow');
-  if (_sheetEdition) {
-    // Une autre édition d'un livre déjà en rayon reste empruntable.
-    btn.disabled = _sheetEdition.requested;
-    btn.textContent = _sheetEdition.requested ? '✓ DEJA DEMANDE' : _sheetBook.owned ? 'EMPRUNTER QUAND MEME' : 'EMPRUNTER';
-  } else {
-    btn.disabled = _sheetBook.owned;
-    btn.textContent = _sheetBook.owned ? '✓ DEJA EN RAYON' : 'EMPRUNTER';
-  }
+  btn.disabled = false;
+  // Une autre édition d'un livre déjà en rayon reste empruntable, sans voler la vedette au bouton bleu.
+  btn.textContent = _sheetBook.owned ? 'REDEMANDER' : 'EMPRUNTER';
+  btn.classList.toggle('btn-discret', _sheetBook.owned);
 }
 
 async function onBorrow() {
@@ -568,14 +710,21 @@ async function onBorrow() {
       refreshCard(book);
     } else {
       await apiBorrow(book.id);
-      book.owned = true;
+      book.requested = book.id;
       renderPopular();
     }
+    rememberMine(edition ? edition.id : book.id, book.title);
     setDialogue(DIALOGUES.dl_ok);
-    showToast('Ouvrage demandé !', 'success');
-    if (_sheetBook === book) document.getElementById('book-sheet').close();
+    const sheet = document.getElementById('book-sheet');
+    if (_sheetBook === book && sheet.open) {
+      // La fiche reste ouverte et suit le livre jusqu'à son arrivée.
+      fillSheet(book);
+      sheet.querySelector('.sheet-scroll').scrollTop = 0;
+      document.getElementById('track-title').focus({ preventScroll: true });
+    }
+    pollStatus();
   } catch (err) {
-    if (_sheetBook !== book) { showToast(`Erreur : ${err.message}`, 'error'); return; }
+    if (_sheetBook !== book || !document.getElementById('book-sheet').open) { showToast(`Erreur : ${err.message}`, 'error'); return; }
     // La fiche passe au-dessus du toast : l'erreur s'affiche dedans.
     error.textContent = err.message;
     error.hidden = false;
@@ -601,6 +750,8 @@ function initPopular() {
   document.getElementById('sheet-close').addEventListener('click', () => sheet.close());
   document.getElementById('sheet-borrow').addEventListener('click', onBorrow);
   sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.close(); });
+  document.getElementById('sheet-continue').addEventListener('click', () => sheet.close());
+  sheet.addEventListener('close', () => { _trackedId = null; });
   sheet.addEventListener('close', () => { if (history.state && history.state.sheet) history.back(); });
   window.addEventListener('popstate', () => { if (sheet.open) sheet.close(); });
 }
@@ -645,39 +796,40 @@ async function onSearch() {
   }
 }
 
-async function onRefreshDownloads() {
+// ── Lecture du suivi ──────────────────────────────────────
+// Rapprochée quand le lecteur regarde un livre arriver, espacée sinon.
+
+let _pollTimer = null;
+let _pollId    = 0;
+
+function pollDelay() {
+  if (_trackedId) return 3000;
+  if (!document.getElementById('panel-downloads').hidden) return 5000;
+  const waiting = _mine.filter((m) => m.state === 'waiting');
+  if (!waiting.length) return 0;
+  return waiting.some((m) => Date.now() - m.at < 5 * 60000) ? 5000 : 60000;
+}
+
+async function pollStatus() {
+  clearTimeout(_pollTimer);
+  const id = ++_pollId; // une lecture plus récente remplace celle-ci
+  if (document.hidden) return; // reprise au retour au premier plan
   try {
-    const data = await apiStatus();
-    renderDownloads(data.torrents || []);
+    const { torrents = [] } = await apiStatus();
+    if (id !== _pollId) return;
+    renderDownloads(torrents);
+    noticeArrivals(torrents);
+    if (_trackedId && _sheetBook) fillTracking(_sheetBook);
   } catch (err) {
-    showToast(`Erreur status : ${err.message}`, 'error');
+    if (id !== _pollId) return;
+    if (!document.getElementById('panel-downloads').hidden) showToast(`Erreur status : ${err.message}`, 'error');
   }
-}
-
-// ── Auto-refresh de l'onglet Téléchargements ────────────────
-
-const DOWNLOADS_REFRESH_MS = 5000;
-let _downloadsRefreshTimer = null;
-
-function startDownloadsAutoRefresh() {
-  stopDownloadsAutoRefresh();
-  onRefreshDownloads();
-  _downloadsRefreshTimer = setInterval(() => {
-    if (document.hidden) return; // onglet navigateur en arrière-plan : on coupe
-    onRefreshDownloads();
-  }, DOWNLOADS_REFRESH_MS);
-}
-
-function stopDownloadsAutoRefresh() {
-  if (_downloadsRefreshTimer) {
-    clearInterval(_downloadsRefreshTimer);
-    _downloadsRefreshTimer = null;
-  }
+  const delay = pollDelay();
+  if (delay) _pollTimer = setTimeout(pollStatus, delay);
 }
 
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden || !_downloadsRefreshTimer) return;
-  onRefreshDownloads(); // rattrapage immédiat au retour au premier plan
+  if (!document.hidden && pollDelay()) pollStatus();
 });
 
 // ── Tabs ──────────────────────────────────────────────────
@@ -689,10 +841,17 @@ function switchTab(name) {
   document.getElementById(`tab-${name}`).classList.add('active');
 
   if (name === 'downloads') {
-    startDownloadsAutoRefresh();
-  } else {
-    stopDownloadsAutoRefresh();
+    markSeen();
+    pollStatus();
   }
+}
+
+function showDownloads() {
+  const sheet = document.getElementById('book-sheet');
+  if (sheet.open) sheet.close();
+  switchTab('downloads');
+  setDialogue(DIALOGUES.status);
+  window.scrollTo(0, 0);
 }
 
 // ── Health ────────────────────────────────────────────────
@@ -716,6 +875,7 @@ document.addEventListener('DOMContentLoaded', () => {
   apiConfig().then(({ library_url, popular }) => {
     document.getElementById('tab-popular').hidden = !popular;
     if (library_url) {
+      _libraryUrl = library_url;
       const btn = document.getElementById('btn-library');
       btn.href   = library_url;
       btn.hidden = false;
@@ -743,10 +903,10 @@ document.addEventListener('DOMContentLoaded', () => {
     setDialogue(msg);
   });
 
-  document.getElementById('tab-downloads').addEventListener('click', () => {
-    switchTab('downloads');
-    setDialogue(DIALOGUES.status);
-  });
+  document.getElementById('tab-downloads').addEventListener('click', showDownloads);
+
+  saveMine(); // pastille « prêt » laissée par une visite précédente
+  if (pollDelay()) pollStatus();
 
   // Tri des résultats de recherche (tri-état par bouton)
   const searchSortBtns = [...document.querySelectorAll('[data-sort]')];

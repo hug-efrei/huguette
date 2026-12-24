@@ -6,7 +6,7 @@
   <title>Huguette — Bibliothécaire Numérique</title>
   <link rel="icon" type="image/png" sizes="192x192" href="favicon.png" />
   <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=30" />
 </head>
 <body>
 
@@ -30,7 +30,7 @@
     <nav class="header-nav">
       <button class="nav-btn active" id="tab-search">RECHERCHE</button>
       <button class="nav-btn" id="tab-popular" hidden>COUPS DE COEUR</button>
-      <button class="nav-btn" id="tab-downloads">TELECHARGEMENTS</button>
+      <button class="nav-btn" id="tab-downloads">DEMANDES<span class="nav-count" id="nav-count" hidden></span></button>
       <a class="nav-btn nav-btn-library" id="btn-library" target="_blank" rel="noopener" hidden>LIBRAIRIE</a>
     </nav>
   </header>
@@ -95,7 +95,7 @@
       <div class="cover-grid" id="cover-grid"></div>
     </section>
 
-    <!-- ── Onglet Téléchargements ─────────────────────────── -->
+    <!-- ── Onglet Demandes ────────────────────────────────── -->
     <section class="tab-panel" id="panel-downloads" hidden>
       <div class="dl-controls">
         <span class="sort-label">TRIER :</span>
@@ -123,6 +123,12 @@
           <div class="fiche-tags" id="sheet-tags"></div>
         </div>
       </div>
+      <!-- Après « Emprunter » : où en est le livre, et quoi faire ensuite -->
+      <section class="sheet-track" id="sheet-track" hidden>
+        <h3 class="track-title" id="track-title" tabindex="-1" aria-live="polite"></h3>
+        <ol class="dl-steps" id="track-steps"></ol>
+        <p class="track-text" id="track-text"></p>
+      </section>
       <p class="sheet-reason" id="sheet-reason"></p>
       <fieldset class="sheet-editions" id="sheet-editions" hidden>
         <legend>Choisir une édition</legend>
@@ -132,16 +138,18 @@
     </div>
     <div class="sheet-footer">
       <p class="sheet-error" id="sheet-error" role="alert" hidden></p>
+      <p class="sheet-hint" id="sheet-hint"></p>
       <div class="sheet-actions">
-        <a class="btn-lire" id="sheet-read" target="_blank" rel="noopener" hidden>VOIR</a>
+        <a class="btn-lire" id="sheet-read" target="_blank" rel="noopener" hidden>RECUPERER LE LIVRE</a>
         <button class="btn-emprunter" id="sheet-borrow">EMPRUNTER</button>
+        <button class="btn-suite" id="sheet-continue" hidden>CHERCHER UN AUTRE LIVRE</button>
       </div>
     </div>
   </dialog>
 
   <!-- ══ TOAST ═══════════════════════════════════════════════ -->
-  <div class="toast" id="toast" aria-live="polite"></div>
+  <button class="toast" id="toast" aria-live="polite" tabindex="-1"></button>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=30"></script>
 </body>
 </html>

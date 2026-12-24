@@ -13,7 +13,8 @@ from metadata import clean_release
 logger = logging.getLogger("huguette.tracking")
 
 ARRIVING = 2 * 3600        # au-delà, un livre absent de la bibliothèque n'est plus « en route »
-LIBRARY_MAX_AGE = 60       # fraîcheur de la bibliothèque quand un livre est attendu
+REVIEW_AFTER = 600         # le Book Dock range un livre en 30 s ; au-delà, il attend une validation
+LIBRARY_MAX_AGE = 8        # fraîcheur de la bibliothèque quand un livre est attendu
 _ERRORS = {"error", "missingFiles", "unknown"}
 _WAITING = {"metaDL", "forcedMetaDL", "queuedDL", "stalledDL", "checkingDL", "checkingResumeData", "allocating"}
 
@@ -58,9 +59,10 @@ def _stage(torrent: dict, in_library: bool, now: float) -> str:
         return "error"
     if torrent["progress"] < 1:
         return "requested" if torrent["state"] in _WAITING else "downloading"
+    age = now - torrent["completed_on"]
     if popular.is_docked(torrent["name"]):
-        return "review"
-    return "arriving" if now - torrent["completed_on"] < ARRIVING else "downloaded"
+        return "review" if age > REVIEW_AFTER else "arriving"
+    return "arriving" if age < ARRIVING else "downloaded"
 
 
 def _describe(torrents: list[dict]) -> list[dict]:
@@ -70,7 +72,8 @@ def _describe(torrents: list[dict]) -> list[dict]:
     for torrent in torrents:
         book = _requests.get(torrent["hash"]) or search.get_book(torrent["hash"])
         # Un lot n'est pas « disponible » parce qu'un seul de ses livres est en rayon.
-        owned = None if popular.is_bundle(torrent["name"]) else profile.find(torrent["name"], book)
+        bundle = popular.is_bundle(torrent["name"])
+        owned = None if bundle else profile.find(torrent["name"], book)
         # Une nouvelle édition d'un livre déjà en rayon doit d'abord finir d'arriver.
         in_library = owned is not None and torrent["progress"] >= 1
         described.append({
@@ -78,6 +81,8 @@ def _describe(torrents: list[dict]) -> list[dict]:
             "title": (book or owned or {}).get("title") or clean_release(torrent["name"]),
             "author": book["author"] if book else ", ".join(owned["authors"]) if owned else "",
             "cover": popular.cover_url(book) if book else None,
+            "bundle": bundle,
+            "age": int(now - (torrent["completed_on"] if torrent["progress"] >= 1 else torrent["added_on"])),
             "stage": _stage(torrent, in_library, now),
             "book_url": bookorbit.book_url(owned) if owned and in_library else "",
         })
