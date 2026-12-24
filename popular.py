@@ -258,7 +258,8 @@ def rank(releases: dict[str, dict], books: dict[str, dict], profile: Profile, re
         # Plusieurs éditions du même livre : seule la plus demandée est gardée.
         same = str(book.get("itunes_id") or min(title_keys(book["title"]), default="") + author_key(book["author"]))
         if same in items:
-            items[same]["owned"] = items[same]["owned"] or info_hash in requested
+            if info_hash in requested:
+                items[same]["requested"] = items[same]["requested"] or info_hash
             continue
         found = shelves(book["genres"])
         on_shelf = profile.find(release["name"], book)
@@ -277,7 +278,8 @@ def rank(releases: dict[str, dict], books: dict[str, dict], profile: Profile, re
             "release": release["name"],
             "readers": release["completions"],
             "demand": release["demand"],
-            "owned": info_hash in requested or on_shelf is not None,
+            "owned": on_shelf is not None,
+            "requested": info_hash if info_hash in requested else "",  # édition à suivre
             "book_url": bookorbit.book_url(on_shelf) if on_shelf else "",
             "reason": "",
             "_shelves": found,
@@ -289,7 +291,7 @@ def rank(releases: dict[str, dict], books: dict[str, dict], profile: Profile, re
     for item in everything:
         count, name = profile.known_author(item)
         affinity, shelf = max(((profile.affinity.get(s, 0), s) for s in item.pop("_shelves")), default=(0, ""))
-        if item["owned"]:
+        if item["owned"] or item["requested"]:
             continue
         popularity = math.log1p(max(item["demand"], 0)) / highest
         if count:

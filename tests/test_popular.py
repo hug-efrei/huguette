@@ -181,7 +181,7 @@ def test_rank_merges_editions_and_hides_requested_books():
     releases = {"a": release(completions=900), "b": release(completions=500)}
     same = book("Nuit noire", "Autre Auteur", ["Policier"], itunes_id=42)
     lists = popular.rank(releases, {"a": same, "b": same}, popular.Profile(library), requested={"b"})
-    assert [b["id"] for b in lists["top"]] == ["a"]
+    assert [(b["id"], b["owned"], b["requested"]) for b in lists["top"]] == [("a", False, "b")]
     assert lists["for_you"] == []
 
 

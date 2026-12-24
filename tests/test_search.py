@@ -144,7 +144,7 @@ def test_library_book_is_found_from_a_release_name(release, title, author, expec
 # ── Suivi ─────────────────────────────────────────────────
 
 def torrent(name, state="stalledUP", progress=1, completed_on=0):
-    return {"hash": "aa", "name": name, "state": state, "progress": progress, "completed_on": completed_on}
+    return {"hash": "aa", "name": name, "state": state, "progress": progress, "added_on": 0, "completed_on": completed_on}
 
 
 @pytest.mark.parametrize(("item", "stage"), [
@@ -152,6 +152,7 @@ def torrent(name, state="stalledUP", progress=1, completed_on=0):
     (torrent("Livre.Inconnu.FR.[EPUB]-X", "downloading", 0.4), "downloading"),
     (torrent("Livre.Inconnu.FR.[EPUB]-X", completed_on=9e9), "arriving"),
     (torrent("Livre.En.Attente.FR.[EPUB]-X"), "review"),
+    (torrent("Livre.En.Attente.FR.[EPUB]-X", completed_on=9e9), "arriving"),
     (torrent("Livre.Inconnu.FR.[EPUB]-X"), "downloaded"),
     (torrent("Livre.Inconnu.FR.[EPUB]-X", "missingFiles", 0.4), "error"),
     (torrent("Verity.Colleen.Hoover.FR.[EPUB]-X"), "available"),

@@ -59,7 +59,8 @@ Variables disponibles :
 ### Recherche et suivi
 
 - **Recherche** : les éditions d'un même livre sont regroupées, avec couverture et résumé d'Apple Books. Les livres déjà en rayon ou déjà demandés sont signalés.
-- **Téléchargements** : chaque demande est suivie jusqu'à l'arrivée du livre en rayon (demandé, téléchargé, disponible). BookOrbit range les livres et Joseph les présente aux lecteurs : dès qu'un livre est rangé, le bouton « VOIR » l'ouvre dans Joseph.
+- **Emprunt** : après « EMPRUNTER », la fiche reste ouverte et suit le livre (demandé, reçu, prêt), en général en 30 secondes. Quand il est prêt, « RECUPERER LE LIVRE » l'ouvre dans Joseph, où le lecteur le télécharge. BookOrbit range les livres et Joseph les présente aux lecteurs.
+- **Demandes** : toutes les demandes et leur étape. Celles faites sur l'appareil passent en premier ; le navigateur les retient (`localStorage`, pas de compte) et une pastille signale un livre prêt.
 
 Le repère « en rayon » et le suivi jusqu'à BookOrbit demandent les réglages `BOOKORBIT_*`. Sans clé C411, seules les fiches trouvées directement chez Apple habillent la recherche.
 
@@ -377,7 +378,7 @@ huguette/
 ├── frontend/
 │   ├── index.html       UI pixel art FireRed
 │   ├── style.css        Thème Pokémon (avatar canvas, dialogue box, fiches)
-│   ├── app.js           Recherche, coups de cœur, téléchargements, tri tri-état
+│   ├── app.js           Recherche, coups de cœur, emprunt et suivi, tri tri-état
 │   ├── *.png            Icônes du site (dessin d'Huguette)
 │   └── fonts/           Polices pixel (servies localement)
 ├── scripts/
